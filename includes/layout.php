@@ -58,7 +58,9 @@ function render_header(string $title, string $active): void
   <aside class="side">
     <a class="brand" href="<?= e(url(home_path($role))) ?>"><i></i><?= e(APP_NAME) ?></a>
     <nav aria-label="Chức năng">
-    <?php foreach (MENU[$role] ?? [] as [$file, $text]):
+    <?php $menu = MENU[$role] ?? [];
+    if (SAAS_MODE && $role === 'admin') $menu[] = ['admin/goidichvu.php', 'Gói dịch vụ'];
+    foreach ($menu as [$file, $text]):
         if (!is_file(APP_ROOT . '/' . $file)): ?>
       <span class="soon" title="Đang xây dựng"><?= e($text) ?></span>
     <?php else: ?>

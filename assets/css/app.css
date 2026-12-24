@@ -1145,3 +1145,14 @@ a.bt-link:hover{
     outline: 2px solid currentColor;
     outline-offset: 1px;
 }
+
+/* Gói dịch vụ & web quản trị SaaS */
+.ub{display:grid;grid-template-columns:minmax(130px,1.1fr) 2fr minmax(120px,auto);gap:12px;align-items:center;margin:0 0 10px}
+.ub-t{height:10px;border-radius:5px;background:var(--line);overflow:hidden;display:block}
+.ub-t i{display:block;height:100%;border-radius:5px;background:var(--green,#2e7d5b)}
+.ub-t i.y{background:#c98a00}
+.ub-t i.r{background:var(--red)}
+.qr{display:flex;gap:24px;flex-wrap:wrap;align-items:center}
+.qr img,.qr svg{width:220px;height:220px;border:1px solid var(--line);border-radius:8px;background:#fff}
+.once{font-size:1.25rem;font-weight:800;letter-spacing:.04em;user-select:all}
+@media(max-width:640px){.ub{grid-template-columns:1fr auto}.ub-t{grid-column:1/-1;grid-row:2}}

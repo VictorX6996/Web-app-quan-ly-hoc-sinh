@@ -1,0 +1,78 @@
+<?php
+// Khách hàng: tạo mới, xem chi tiết, tạm khóa, mở lại. Không có nút xóa: xóa máy và database làm thủ công để tránh mất dữ liệu.
+require __DIR__ . '/lib/boot.php';
+$me = require_operator();
+$slip = null; $old = [];
+
+/** Sinh bí mật cho khách mới; mật khẩu quản trị gốc chỉ trả về để hiện một lần. */
+function new_secrets(string $token): array
+{
+    $pw = temp_password();
+    return [['token' => $token, 'db_admin_pass' => 'Aa1' . bin2hex(random_bytes(18)), 'db_app_pass' => 'Aa1' . bin2hex(random_bytes(18)), 'admin_hash' => password_hash($pw, PASSWORD_DEFAULT)], $pw];
+}
+
+if (is_post()) {
+    $act = post_str('action'); $id = post_int('id'); $k = $id ? tenant_get($id) : null;
+    if ($act === 'tao') {
+        foreach (['ma', 'ten', 'email', 'khu_vuc', 'vm', 'db', 'luu_tru'] as $c) $old[$c] = post_str($c, 120);
+        set_time_limit(120);
+        $r = guarded(fn() => tenant_create($old));
+        if ($r) {
+            [$s, $pw] = new_secrets($r[1]);
+            audit('Tạo khách', $r[0]['ma'], $r[0]['khu_vuc']);
+            tenant_provision(cloud(), $r[0], $s);
+            $slip = [tenant_get($r[0]['id']), $pw]; $old = [];
+        }
+    } elseif ($act === 'tao_lai' && $k && $k['trang_thai'] === 'loi') {
+        $t = bin2hex(random_bytes(32));
+        q("UPDATE khach SET token_bam = ?, trang_thai = 'dang_tao' WHERE id = ?", [hash('sha256', $t), $k['id']]);
+        [$s, $pw] = new_secrets($t);
+        audit('Tạo lại khách', $k['ma']);
+        tenant_provision(cloud(), $k, $s);
+        $slip = [tenant_get($k['id']), $pw];
+    } else {
+        if ($act === 'chay_lai') flash(job_retry((int)post_int('tac_vu')) ? 'ok' : 'err', 'Đã xử lý yêu cầu chạy lại tác vụ.');
+        if ($k && ($act === 'tam_khoa' && $k['trang_thai'] === 'hoat_dong' || $act === 'mo_lai' && $k['trang_thai'] === 'tam_khoa')) {
+            if (q_val("SELECT 1 FROM tac_vu WHERE khach_id = ? AND loai = ? AND trang_thai IN ('cho','dang_chay')", [$id, $act])) flash('err', 'Yêu cầu này đang được xử lý.');
+            else { job_push($id, $act); audit(CT_LABEL['tv_loai'][$act], $k['ma']); flash('ok', 'Đã đưa vào hàng đợi: ' . CT_LABEL['tv_loai'][$act] . " {$k['ma']}."); }
+        }
+        redirect('khach.php' . ($k ? '?ma=' . $k['ma'] : (get_str('ma') ? '?ma=' . rawurlencode(get_str('ma')) : '')));
+    }
+}
+
+$view = !$slip && get_str('ma') !== '' ? q_one('SELECT * FROM khach WHERE ma = ?', [get_str('ma')]) : null;
+ct_header($view['ten'] ?? 'Khách hàng', 'khach.php');
+
+if ($slip) {
+    [$k, $pw] = $slip;
+    echo page_head('Khách ' . $k['ten']);
+    if ($k['trang_thai'] === 'loi') echo '<div class="alert err" role="alert">Chưa tạo được máy: ' . e(q_val("SELECT loi FROM tac_vu WHERE khach_id = ? ORDER BY id DESC LIMIT 1", [$k['id']])) . '</div><p><a class="btn" href="' . e(url('khach.php?ma=' . $k['ma'])) . '">Xem khách</a></p>';
+    else echo panel('Thông tin bàn giao – chỉ hiện một lần', '<dl class="info"><dt>Địa chỉ</dt><dd>' . e($k['url']) . '</dd><dt>Tên đăng nhập</dt><dd class="once">admin</dd><dt>Mật khẩu tạm</dt><dd class="once" id="mk-tam">' . e($pw)
+        . '</dd></dl><p class="note">Ghi lại ngay: tải lại trang sẽ không xem lại được. Khách phải đổi mật khẩu ở lần đăng nhập đầu tiên. Máy và database cần vài phút tới khoảng 20 phút để sẵn sàng.</p><p><a class="btn" href="' . e(url('khach.php?ma=' . $k['ma'])) . '">Theo dõi tiến độ</a></p>');
+} elseif ($view) {
+    $k = $view; $p = fn($l) => prices($l)[$k[MUC_COT[$l]]] ?? null;
+    echo page_head($k['ten']);
+    $btn = $k['trang_thai'] === 'hoat_dong' ? action_button('tam_khoa', ['id' => $k['id']], 'Tạm khóa', 'btn sm ghost', "Tạm khóa {$k['ma']}? Máy web và database sẽ tắt, người dùng của khách không vào được.")
+        : ($k['trang_thai'] === 'tam_khoa' ? action_button('mo_lai', ['id' => $k['id']], 'Mở lại', 'btn sm') : ($k['trang_thai'] === 'loi' ? action_button('tao_lai', ['id' => $k['id']], 'Tạo lại', 'btn sm') : ''));
+    echo '<div class="cols">' . panel('Thông tin', '<dl class="info"><dt>Mã</dt><dd>' . e($k['ma']) . '</dd><dt>Trạng thái</dt><dd>' . ct_tag('khach', $k['trang_thai']) . '</dd><dt>Địa chỉ</dt><dd><a href="' . e($k['url']) . '" target="_blank" rel="noopener">' . e($k['url'])
+        . '</a></dd><dt>Khu vực</dt><dd>' . e($k['khu_vuc']) . '</dd><dt>Phiên bản</dt><dd>' . e($k['phien_ban'] ?? '—') . '</dd><dt>Kỳ hiện tại</dt><dd>' . e(fmt_date($k['ky_tu']) . ' – ' . fmt_date($k['ky_den'])) . '</dd><dt>Tín hiệu cuối</dt><dd>' . e(fmt_date($k['nhip_cuoi'], 'H:i d/m/Y')) . '</dd></dl>', $btn)
+        . panel('Mức sử dụng', usage_panel(tenant_usage($k))) . '</div>';
+    echo panel('Gói đang dùng · ' . money(tenant_price($k)) . '/tháng', table(['Tài nguyên', 'Mức', 'Giá tháng'], array_map(fn($l) => [e(MUC_TEN[$l]), e(($m = $p($l)) ? spec_text($m) : '—'), e(money($m['gia_thang'] ?? 0))], array_keys(MUC_COT))));
+    echo panel('Hóa đơn', table(['Số', 'Nội dung', 'Số tiền', 'Trạng thái'], array_map(fn($h) => ['<a href="' . e(url('hoadon.php?id=' . $h['id'])) . '">' . e($h['so']) . '</a>', e($h['mo_ta']), e(money((int)$h['so_tien'])), ct_tag('hd', $h['trang_thai'])],
+        q_all('SELECT * FROM hoa_don WHERE khach_id = ? ORDER BY id DESC LIMIT 20', [$k['id']])), 'Chưa có hóa đơn.'));
+    echo panel('Tác vụ', jobs_table(q_all('SELECT t.*, k.ma FROM tac_vu t JOIN khach k ON k.id = t.khach_id WHERE t.khach_id = ? ORDER BY t.id DESC LIMIT 20', [$k['id']])));
+} else {
+    if (get_str('ma') !== '') echo '<div class="alert err">Không tìm thấy khách.</div>';
+    echo page_head('Khách hàng');
+    $opt = fn($l) => array_map(fn($m) => $m['ten'] . ($l === 'luu_tru' ? '' : ' · ' . spec_text($m)) . ' · ' . money($m['gia_thang']), array_filter(prices($l), fn($m) => $m['dang_ban']));
+    echo panel('Tạo khách mới', '<form method="post" class="form" onsubmit="this.querySelector(\'button\').disabled=true">' . csrf_field() . '<input type="hidden" name="action" value="tao">'
+        . input_field('ma', 'Mã khách', $old['ma'] ?? '', ['required' => true, 'hint' => '2–20 chữ thường và số, nằm trong địa chỉ web, không đổi được', 'attrs' => ' pattern="[a-z][a-z0-9]{1,19}" maxlength="20"'])
+        . input_field('ten', 'Tên trung tâm', $old['ten'] ?? '', ['required' => true, 'attrs' => ' maxlength="100"'])
+        . input_field('email', 'Email liên hệ', $old['email'] ?? '', ['type' => 'email'])
+        . select_field('khu_vuc', 'Khu vực Azure', array_combine(regions(), regions()), $old['khu_vuc'] ?? '')
+        . select_field('vm', 'Máy chủ web', $opt('vm'), ($old['vm'] ?? '') ?: 'Standard_B2ats_v2') . select_field('db', 'Máy chủ database', $opt('db'), ($old['db'] ?? '') ?: 'Standard_B1ms') . select_field('luu_tru', 'Dung lượng database', $opt('luu_tru'), ($old['luu_tru'] ?? '') ?: 'gb20')
+        . '<div class="full"><button class="btn" type="submit">Tạo khách</button> <span class="note">' . (CLOUD === 'azure' ? 'Azure bắt đầu tính tiền máy và database ngay khi tạo.' : 'Chạy thử: tạo database thật trên máy này.') . '</span></div></form>');
+    echo panel('Danh sách', table(['Mã', 'Tên', 'Trạng thái', 'Khu vực', 'Giá tháng', 'Hết kỳ'], array_map(fn($k) => ['<a href="' . e(url('khach.php?ma=' . $k['ma'])) . '">' . e($k['ma']) . '</a>', e($k['ten']), ct_tag('khach', $k['trang_thai']), e($k['khu_vuc']), e(money(tenant_price($k))), e(fmt_date($k['ky_den']))],
+        q_all('SELECT * FROM khach ORDER BY ma')), 'Chưa có khách.'));
+}
+ct_footer();
