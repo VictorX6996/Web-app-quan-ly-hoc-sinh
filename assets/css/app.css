@@ -749,7 +749,8 @@ ul.plain{
 
 dl.info{
     display: grid;
-    grid-template-columns: repeat(auto-fill,minmax(240px,1fr));
+    grid-template-columns: fit-content(180px) minmax(0,1fr);
+    align-items: baseline;
     gap: 10px 18px;
     margin: 0;
 }
