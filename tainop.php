@@ -15,7 +15,7 @@ $allowed = $n && (
     ($u['vai_tro'] === 'giaovien' && (int)$n['giao_vien_id'] === (int)$u['giao_vien_id'])
 );
 // Đường dẫn tệp; không có quyền hoặc không có tệp thì báo 404
-$path = $n ? APP_ROOT . '/uploads/' . basename($n['tep_luu']) : '';
+$path = $n ? UPLOAD_DIR . '/' . basename($n['tep_luu']) : '';
 
 if (!$allowed || !is_file($path)) {
     http_response_code(404);

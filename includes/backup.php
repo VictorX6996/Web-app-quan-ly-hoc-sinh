@@ -6,9 +6,7 @@
 // Từ v2, tệp bài nộp trong uploads/ được kèm theo: mỗi tệp một dòng "-- TEP <tên> <base64>".
 // Bản v1 (cấu trúc dữ liệu cũ, không kèm tệp) không còn phục hồi được.
 
-// Thư mục chứa bản sao lưu, thư mục tệp tải lên, dòng nhận dạng tệp sao lưu và mẫu tên tệp tải lên hợp lệ
-const BACKUP_DIR = APP_ROOT . '/backups';
-const UPLOAD_DIR = APP_ROOT . '/uploads';
+// Dòng nhận dạng tệp sao lưu và mẫu tên tệp tải lên hợp lệ (thư mục BACKUP_DIR, UPLOAD_DIR khai báo ở config/config.php)
 const BACKUP_MAGIC = '-- SONGKA-EDU-BACKUP v2';
 const UPLOAD_NAME_RE = '/^[0-9a-f]{32}\.(pdf|docx?|pptx?)$/';
 
@@ -67,7 +65,8 @@ function backup_write(string $path): void
         // Bỏ cột sinh tự động (vd trung_binh) khỏi INSERT – CSDL tự tính lại
         $cols = [];
         foreach ($pdo->query("SHOW COLUMNS FROM `$t`") as $c) {
-            if (!preg_match('/GENERATED|VIRTUAL|PERSISTENT|STORED/i', $c['Extra'])) $cols[] = $c['Field'];
+            // MySQL 8 ghi DEFAULT_GENERATED cho cột có DEFAULT CURRENT_TIMESTAMP: đó là cột thường, phải giữ
+            if (!preg_match('/\b(VIRTUAL|STORED) GENERATED|PERSISTENT/i', $c['Extra'])) $cols[] = $c['Field'];
         }
         $colList = '`' . implode('`,`', $cols) . '`';
         // Dữ liệu ghi thành các câu INSERT, mỗi câu tối đa 200 dòng
@@ -107,8 +106,11 @@ function backup_validate(string $path): ?string
     return null;
 }
 
-/** Phục hồi từ tệp. Chạy từng câu lệnh; lỗi ở đâu dừng ở đó và ném ngoại lệ. Trả về số câu lệnh đã chạy. */
-function backup_restore(string $path): int
+/**
+ * Phục hồi từ tệp. Chạy từng câu lệnh; lỗi ở đâu dừng ở đó và ném ngoại lệ. Trả về số câu lệnh đã chạy.
+ * $wipe: xóa mọi bảng trước (bảng do phiên bản mới hơn tạo ra không có trong bản sao lưu).
+ */
+function backup_restore(string $path, bool $wipe = false): int
 {
     set_time_limit(600);
     if ($err = backup_validate($path)) throw new DomainException($err);
@@ -116,6 +118,10 @@ function backup_restore(string $path): int
     $fh = fopen($path, 'rb');
     $n = 0;
     try {
+        if ($wipe) {
+            $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
+            foreach ($pdo->query("SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = 'BASE TABLE'")->fetchAll(PDO::FETCH_COLUMN) as $t) $pdo->exec("DROP TABLE `$t`");
+        }
         while (($line = fgets($fh)) !== false) {
             $line = rtrim($line, "\r\n");
             if (str_starts_with($line, '-- TEP ')) {

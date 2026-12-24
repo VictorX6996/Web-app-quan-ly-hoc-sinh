@@ -24,7 +24,7 @@ $allowed = $g && match ($u['vai_tro']) {
     default    => false,
 };
 // Đường dẫn tệp trên máy chủ; không có quyền hoặc không có tệp thì báo 404
-$path = $g && $g['tep_luu'] ? APP_ROOT . '/uploads/' . basename($g['tep_luu']) : '';
+$path = $g && $g['tep_luu'] ? UPLOAD_DIR . '/' . basename($g['tep_luu']) : '';
 
 if (!$allowed || !$path || !is_file($path)) {
     http_response_code(404);

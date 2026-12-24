@@ -117,7 +117,7 @@ if (is_post()) {
             $stored = bin2hex(random_bytes(16)) . '.' . $ext;        // tên ngẫu nhiên, không dùng tên người dùng đặt
             $orig = mb_substr(preg_replace('/[\x00-\x1F\/\\\\]/u', '_', basename($f['name'])), 0, 200);
             $prev = null;
-            if (!move_uploaded_file($f['tmp_name'], APP_ROOT . '/uploads/' . $stored)) {
+            if (!move_uploaded_file($f['tmp_name'], UPLOAD_DIR . '/' . $stored)) {
                 $errors[] = 'Không lưu được tệp trên máy chủ.';
             } else {
                 // Ghi CSDL trong giao dịch; lỗi thì xóa tệp mới, thành công mới xóa tệp cũ
@@ -133,14 +133,14 @@ if (is_post()) {
                         return $prev;
                     });
                 } catch (Throwable $ex) {
-                    @unlink(APP_ROOT . '/uploads/' . $stored);
+                    @unlink(UPLOAD_DIR . '/' . $stored);
                     if (!$ex instanceof DomainException) throw $ex;
                     $errors[] = $ex->getMessage();
                 }
             }
             if (!$errors) {
                 // Nộp thành công: xóa tệp cũ (nếu nộp lại), ghi nhật ký
-                if ($prev) @unlink(APP_ROOT . '/uploads/' . basename($prev['tep_luu']));
+                if ($prev) @unlink(UPLOAD_DIR . '/' . basename($prev['tep_luu']));
                 write_log($prev ? 'Nộp lại bài tập' : 'Nộp bài tập', $bt['ma_lop'], $bt['tieu_de']);
                 flash('ok', ($prev ? 'Đã nộp lại' : 'Đã nộp') . " bài \"{$bt['tieu_de']}\".");
                 redirect($self);
@@ -161,7 +161,7 @@ if (is_post()) {
                 return $r;
             });
             if ($row) {
-                @unlink(APP_ROOT . '/uploads/' . basename($row['tep_luu']));
+                @unlink(UPLOAD_DIR . '/' . basename($row['tep_luu']));
                 write_log('Hủy nộp bài tập', $bt['ma_lop'], $bt['tieu_de']);
                 flash('ok', 'Đã hủy nộp bài. Bạn có thể nộp lại trước hạn.');
             } else flash('err', 'Không có bài nộp để hủy.');

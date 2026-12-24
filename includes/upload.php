@@ -50,7 +50,7 @@ function store_upload(array $f, string $ext): ?array
     // Tên lưu ngẫu nhiên (không đoán được); tên gốc bỏ ký tự điều khiển và dấu gạch thư mục
     $stored = bin2hex(random_bytes(16)) . '.' . $ext;
     $orig = mb_substr(preg_replace('/[\x00-\x1F\/\\\\]/u', '_', basename($f['name'])), 0, 200);
-    return move_uploaded_file($f['tmp_name'], APP_ROOT . '/uploads/' . $stored) ? [$stored, $orig] : null;
+    return move_uploaded_file($f['tmp_name'], UPLOAD_DIR . '/' . $stored) ? [$stored, $orig] : null;
 }
 
 /** Dung lượng dễ đọc: 820 KB, 3,4 MB. */

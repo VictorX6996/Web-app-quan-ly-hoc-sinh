@@ -10,12 +10,18 @@ const SNAPSHOT_FILE = APP_ROOT . '/database/du_lieu.sql';
 function db_connect(bool $withDb): PDO
 {
     $dsn = 'mysql:host=' . DB_HOST . ';port=' . DB_PORT . ($withDb ? ';dbname=' . DB_NAME : '') . ';charset=utf8mb4';
-    $pdo = new PDO($dsn, DB_USER, DB_PASS, [
+    $opt = [
         PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
         PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
         PDO::ATTR_EMULATE_PREPARES   => false,
-    ]);
+        PDO::ATTR_TIMEOUT            => 10,
+    ];
+    // Azure MySQL bắt buộc TLS: kiểm tra chứng chỉ máy chủ bằng bộ CA của hệ điều hành
+    if (DB_SSL_CA !== '') $opt[defined('Pdo\\Mysql::ATTR_SSL_CA') ? constant('Pdo\\Mysql::ATTR_SSL_CA') : PDO::MYSQL_ATTR_SSL_CA] = DB_SSL_CA;
+    $pdo = new PDO($dsn, DB_USER, DB_PASS, $opt);
     $pdo->exec("SET time_zone = '+07:00'");
+    // Cùng chế độ SQL và cách so sánh chữ với XAMPP, để MySQL 8 (Azure) cho kết quả giống MariaDB
+    if (SAAS_MODE) $pdo->exec("SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci, SESSION sql_mode = 'NO_ZERO_IN_DATE,NO_ZERO_DATE,NO_ENGINE_SUBSTITUTION'");
     return $pdo;
 }
 
@@ -53,7 +59,7 @@ function db_install(): PDO
                     if (str_starts_with($line, '-- TEP ')) {
                         // Tệp bài nộp / bài giảng: chỉ ghi lại tệp còn thiếu trong uploads/
                         [, , $base, $data] = explode(' ', $line, 4) + [null, null, '', ''];
-                        $dest = APP_ROOT . '/uploads/' . $base;
+                        $dest = UPLOAD_DIR . '/' . $base;
                         if (preg_match('/^[0-9a-f]{32}\.(pdf|docx?|pptx?)$/', $base) && !is_file($dest) && ($bin = base64_decode($data, true)) !== false) {
                             if (!is_dir(dirname($dest))) mkdir(dirname($dest), 0775, true);
                             file_put_contents($dest, $bin);
@@ -83,9 +89,12 @@ function db(): PDO
     if ($pdo === null) {
         try {
             $pdo = db_connect(true);
+            // SaaS: cấu trúc do database/migrate.php tạo; không bao giờ nạp dữ liệu đóng gói của Song Ka
+            if (SAAS_MODE) return $pdo;
             // CSDL đã tạo nhưng còn trống (vd tạo tay trong phpMyAdmin) -> nạp dữ liệu đóng gói
             if (!$pdo->query("SHOW TABLES LIKE 'tai_khoan'")->fetchColumn()) $pdo = db_install();
         } catch (PDOException $e) {
+            if (SAAS_MODE) db_fail('Hệ thống tạm thời không kết nối được dữ liệu. Vui lòng thử lại sau ít phút.', $e);
             if ((int)$e->getCode() === 1049 || str_contains($e->getMessage(), 'Unknown database')) $pdo = db_install();
             else db_fail('Không kết nối được cơ sở dữ liệu. Kiểm tra MySQL trong XAMPP đã bật.', $e);
         }

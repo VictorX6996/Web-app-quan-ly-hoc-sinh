@@ -158,7 +158,7 @@ CREATE TABLE dang_ky (
   created_by      INT UNSIGNED NULL,
   created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   -- mỗi học sinh chỉ học một khóa (một lớp) tại một thời điểm: tối đa một đăng ký đang hiệu lực
-  khoa_hieu_luc   TINYINT AS (IF(trang_thai = 'hieu_luc', 1, NULL)) PERSISTENT,
+  khoa_hieu_luc   TINYINT AS (IF(trang_thai = 'hieu_luc', 1, NULL)) STORED,
   FOREIGN KEY (hoc_sinh_id)  REFERENCES hoc_sinh(id),
   FOREIGN KEY (lop_hoc_id)   REFERENCES lop_hoc(id),
   FOREIGN KEY (chuyen_tu_id) REFERENCES dang_ky(id),
@@ -245,7 +245,7 @@ CREATE TABLE ket_qua (
   viet            DECIMAL(2,1) NULL,
   -- band tổng theo quy tắc IELTS: trung bình 4 kỹ năng làm tròn tới 0.5 (.25 lên .5, .75 lên số nguyên);
   -- NULL khi còn thiếu kỹ năng (bản nháp)
-  trung_binh      DECIMAL(3,2) AS (FLOOR((nghe + noi + doc + viet) / 2 + 0.5) / 2) PERSISTENT,
+  trung_binh      DECIMAL(3,2) AS (FLOOR((nghe + noi + doc + viet) / 2 + 0.5) / 2) STORED,
   nhan_xet        VARCHAR(500) NULL,
   nguoi_nhap_id   INT UNSIGNED NULL,
   updated_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,

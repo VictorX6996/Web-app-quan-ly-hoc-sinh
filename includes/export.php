@@ -4,9 +4,6 @@
 // Bộ lọc $f: ['lop' => ?int, 'tu' => 'Y-m-d'|'', 'den' => 'Y-m-d'|'']; $gv khác null: chỉ lớp giáo viên đó phụ trách.
 require_once APP_ROOT . '/includes/xlsx.php';
 
-// Thư mục lưu các tệp Excel đã xuất
-const EXPORT_DIR = APP_ROOT . '/exports';
-
 // Ngày dạng dd/mm/yyyy cho ô Excel; số (hoặc ô trống) cho cột điểm
 function export_d(?string $v): string { return $v ? date('d/m/Y', strtotime($v)) : ''; }
 function export_num(mixed $v): ?float { return $v === null ? null : (float)$v; }

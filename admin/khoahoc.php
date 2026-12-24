@@ -43,6 +43,30 @@ if (is_post()) {
     csrf_check();
     $action = post_str('action');
 
+    /* ---------- Phòng học: khách thuê tự khai báo phòng của trung tâm mình ---------- */
+    if (SAAS_MODE && $action === 'add_ph') {
+        $ten = post_str('ten', 50);
+        $sc = post_int('suc_chua');
+        if ($ten === '' || !$sc || $sc < 1 || $sc > 500) flash('err', 'Nhập tên phòng và sức chứa từ 1 đến 500.');
+        elseif (q_val('SELECT 1 FROM phong_hoc WHERE ten = ?', [$ten])) flash('err', "Phòng $ten đã có.");
+        else {
+            q('INSERT INTO phong_hoc (ten, suc_chua) VALUES (?, ?)', [$ten, $sc]);
+            write_log('Thêm phòng học', $ten, "$sc chỗ");
+            flash('ok', "Đã thêm phòng $ten.");
+        }
+        redirect('admin/khoahoc.php');
+    }
+    if (SAAS_MODE && $action === 'del_ph' && ($id = post_int('id'))) {
+        $ten = q_val('SELECT ten FROM phong_hoc WHERE id = ?', [$id]);
+        try {
+            if ($ten !== null) { q('DELETE FROM phong_hoc WHERE id = ?', [$id]); write_log('Xóa phòng học', $ten); flash('ok', "Đã xóa phòng $ten."); }
+        } catch (PDOException $ex) {
+            if (!is_fk_blocked($ex)) throw $ex;
+            flash('err', "Phòng $ten đang được dùng trong lịch học nên không xóa được.");
+        }
+        redirect('admin/khoahoc.php');
+    }
+
     /* ---------- Khóa học ---------- */
     if ($action === 'save_kh') {
         // Đọc dữ liệu form khóa học
@@ -213,10 +237,19 @@ echo panel('Khóa học',
     ], $khRows), 'Không có khóa học phù hợp.'));
 
 // Bảng phòng học
-echo panel('Phòng học (cố định 4 phòng)',
-    table(['Phòng', 'Sức chứa', 'Buổi sắp tới'], array_map(fn($r) => [
-        e($r['ten']), e($r['suc_chua']), e($r['sap_toi']),
-    ], $phRows), 'Không có phòng phù hợp.'));
+echo SAAS_MODE
+    ? panel('Phòng học',
+        '<form method="post" class="tools">' . csrf_field() . '<input type="hidden" name="action" value="add_ph">'
+        . '<input name="ten" required maxlength="50" placeholder="Tên phòng, vd: P.101" aria-label="Tên phòng">'
+        . '<input type="number" name="suc_chua" required min="1" max="500" placeholder="Số chỗ" aria-label="Sức chứa" style="width:110px">'
+        . '<button class="btn" type="submit">Thêm phòng</button></form>'
+        . table(['Phòng', 'Sức chứa', 'Buổi sắp tới', ''], array_map(fn($r) => [
+            e($r['ten']), e($r['suc_chua']), e($r['sap_toi']), action_button('del_ph', ['id' => $r['id']], 'Xóa', 'btn sm ghost', "Xóa phòng {$r['ten']}?"),
+        ], $phRows), 'Chưa có phòng. Thêm phòng trước khi mở lớp.'))
+    : panel('Phòng học (cố định 4 phòng)',
+        table(['Phòng', 'Sức chứa', 'Buổi sắp tới'], array_map(fn($r) => [
+            e($r['ten']), e($r['suc_chua']), e($r['sap_toi']),
+        ], $phRows), 'Không có phòng phù hợp.'));
 
 // Ngày nghỉ lễ: form thêm và danh sách (kèm 30 ngày đã qua)
 $holidays = q_all("SELECT n.*, (SELECT COUNT(*) FROM buoi_hoc b WHERE b.ngay = n.ngay AND b.trang_thai = 'da_huy') huy

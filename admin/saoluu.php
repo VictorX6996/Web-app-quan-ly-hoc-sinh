@@ -3,6 +3,7 @@
 require dirname(__DIR__) . '/includes/bootstrap.php';
 require APP_ROOT . '/includes/backup.php';
 require_once APP_ROOT . '/includes/zip.php';
+require_once APP_ROOT . '/includes/migrate.php';
 // Chỉ quản trị viên được vào
 $u = require_role('admin');
 
@@ -25,10 +26,12 @@ function do_restore(string $name, array $u): void
     // Sao lưu dữ liệu hiện tại trước để có thể quay lại
     $safety = backup_create('truoc_phuc_hoi');
     try {
-        $n = backup_restore(BACKUP_DIR . '/' . $name);
+        $n = backup_restore(BACKUP_DIR . '/' . $name, SAAS_MODE);
+        // Bản sao lưu có thể từ phiên bản cũ hơn: chạy nốt các thay đổi cấu trúc còn thiếu
+        if (SAAS_MODE) migrate(db());
     } catch (Throwable $e) {
         // Phục hồi dở dang -> quay về dữ liệu ngay trước đó
-        backup_restore(BACKUP_DIR . '/' . $safety);
+        backup_restore(BACKUP_DIR . '/' . $safety, SAAS_MODE);
         flash('err', 'Phục hồi thất bại, dữ liệu đã được đưa về trạng thái trước khi phục hồi. Chi tiết: ' . $e->getMessage());
         redirect('admin/saoluu.php');
     }
@@ -47,6 +50,8 @@ if (is_post()) {
 
     /* ---------- Mang sang máy khác: cập nhật database/du_lieu.sql (+ tải cả dự án dạng .zip) ---------- */
     if ($action === 'snapshot' || $action === 'zip') {
+        // Khách thuê không được tải mã nguồn của phần mềm
+        if (SAAS_MODE) { http_response_code(403); exit('Chức năng này không có trong phiên bản thuê dịch vụ.'); }
         $kb = number_format(snapshot_write() / 1024, 0, ',', '.') . ' KB';
         write_log('Đóng gói dữ liệu', 'database/du_lieu.sql', $kb . ($action === 'zip' ? ' · tải dự án .zip' : ''));
         if ($action === 'snapshot') { flash('ok', "Đã cập nhật dữ liệu đóng gói ($kb)."); redirect('admin/saoluu.php'); }

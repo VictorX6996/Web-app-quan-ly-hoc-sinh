@@ -42,7 +42,7 @@ if (is_post()) {
                 q('INSERT INTO bai_giang (buoi_hoc_id, tieu_de, tep_luu, ten_tep_goc, kich_thuoc, mo_ta, giao_vien_id) VALUES (?,?,?,?,?,?,?)',
                     [$b['id'], $old['tieu_de'], $saved[0], $saved[1], $f['size'], $old['mo_ta'] ?: null, $gv]);
             } catch (Throwable $ex) {
-                @unlink(APP_ROOT . '/uploads/' . $saved[0]);
+                @unlink(UPLOAD_DIR . '/' . $saved[0]);
                 throw $ex;
             }
             write_log('Gửi bài giảng', $b['ma_lop'], $old['tieu_de'] . ' · ' . $saved[1]);
@@ -56,7 +56,7 @@ if (is_post()) {
         $g = q_one('SELECT g.tieu_de, g.tep_luu, l.ma FROM bai_giang g JOIN buoi_hoc b ON b.id = g.buoi_hoc_id JOIN lop_hoc l ON l.id = b.lop_hoc_id
                     WHERE g.id = ? AND g.giao_vien_id = ?', [$id, $gv]);
         $n = q('DELETE FROM bai_giang WHERE id = ? AND giao_vien_id = ?', [$id, $gv])->rowCount();
-        if ($n && $g['tep_luu']) @unlink(APP_ROOT . '/uploads/' . basename($g['tep_luu']));
+        if ($n && $g['tep_luu']) @unlink(UPLOAD_DIR . '/' . basename($g['tep_luu']));
         if ($n) write_log('Xóa bài giảng', $g['ma'], $g['tieu_de']);
         flash($n ? 'ok' : 'err', $n ? 'Đã xóa bài giảng.' : 'Không xóa được bài giảng này.');
         redirect('giaovien/baigiang.php');
