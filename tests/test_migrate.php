@@ -48,4 +48,13 @@ return [
         [$c] = run_php(ROOT . '/database/tao_admin.php', ['admin', base64_encode($h)], $e); eq(0, $c, 'chạy lại không lỗi');
         eq(1, (int)root_pdo($db)->query('SELECT COUNT(*) FROM tai_khoan')->fetchColumn());
     },
+    'mất kết nối database: lệnh sao lưu và phục hồi phải thoát khác 0' => function () {
+        $e = env_file('matket', ['DB_NAME' => 'x', 'DB_PORT' => '1']); $f = TMP . '/gia.sql'; file_put_contents($f, "-- x\n");
+        foreach ([['database/saoluu_cli.php', ['tao']], ['database/saoluu_cli.php', ['phuchoi', $f]], ['database/tao_admin.php', ['admin', base64_encode(password_hash('x', PASSWORD_DEFAULT))]]] as [$s, $a]) { [$c, $o] = run_php(ROOT . "/$s", $a, $e); ok($c !== 0, "$s: $o"); }
+    },
+    'tạo lại khách: mật khẩu tạm mới thay mật khẩu tạm cũ, nhưng không đè mật khẩu đã đổi' => function () {
+        $db = fresh_db('tlai'); $e = env_file('tlai', ['DB_NAME' => $db]); run_php(ROOT . '/database/migrate.php', [], $e); $p = root_pdo($db);
+        $set = fn($x) => run_php(ROOT . '/database/tao_admin.php', ['admin', base64_encode(password_hash($x, PASSWORD_DEFAULT))], $e); $is = fn($x) => password_verify($x, $p->query('SELECT mat_khau FROM tai_khoan')->fetchColumn());
+        $set('mot'); ok($is('mot')); $set('hai'); ok($is('hai'), 'phải đổi sang mật khẩu vừa hiện'); $p->exec('UPDATE tai_khoan SET phai_doi_mk = 0'); $set('ba'); ok($is('hai'));
+    },
 ];

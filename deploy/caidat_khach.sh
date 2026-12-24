@@ -68,7 +68,8 @@ Listen 127.0.0.1:8080
   DocumentRoot /opt/songka/current
 </VirtualHost>
 CONF
-cat > /etc/apache2/sites-available/000-default.conf <<CONF
+# Cài lại máy đã có HTTPS thì giữ nguyên cấu hình certbot đã sửa
+[ -d "/etc/letsencrypt/live/$FQDN" ] || cat > /etc/apache2/sites-available/000-default.conf <<CONF
 <VirtualHost *:80>
   ServerName $FQDN
   DocumentRoot /opt/songka/current

@@ -10,6 +10,7 @@ if (isset($argv[1]) && $argv[1] === '--one') {
     }
     exit($bad ? 1 : 0);
 }
+$rm = function (string $d) use (&$rm) { foreach (array_diff(scandir($d), ['.', '..']) as $x) is_dir("$d/$x") ? $rm("$d/$x") : @unlink("$d/$x"); @rmdir($d); };
 $null = PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null';
 $up = function (int $port): bool { $c = @fsockopen('127.0.0.1', $port, $a, $b, 0.3); if ($c) fclose($c); return (bool)$c; };
 $server = null;
@@ -47,9 +48,8 @@ while ($files || $run) {
 if ($server) {
     proc_close(proc_open(["$bin/mariadb-admin.exe", '--no-defaults', '-uroot', '-h127.0.0.1', '-P3399', 'shutdown'], [1 => ['file', $null, 'w'], 2 => ['file', $null, 'w']], $pp));
     proc_close($server);
-    $rm = function (string $d) use (&$rm) { foreach (array_diff(scandir($d), ['.', '..']) as $x) is_dir("$d/$x") ? $rm("$d/$x") : @unlink("$d/$x"); @rmdir($d); };
     $rm($dir); @unlink("$dir.log");
 }
-foreach (glob(sys_get_temp_dir() . '/songka_test_*') ?: [] as $d) if (is_dir($d) && filemtime($d) < time() - 3600) { foreach (glob("$d/*") as $x) @unlink($x); @rmdir($d); }
+foreach (glob(sys_get_temp_dir() . '/songka_test_*') ?: [] as $d) if (is_dir($d) && filemtime($d) < time() - 3600) @$rm($d);
 printf("%s: %d tệp, %d lỗi, %.1f giây\n", $fail ? 'HỎNG' : 'ĐẠT', $done, $fail, microtime(true) - $t0);
 exit($fail ? 1 : 0);

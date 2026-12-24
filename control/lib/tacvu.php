@@ -18,11 +18,13 @@ function job_retry(int $id): bool
 /** Tạo máy cho khách: gọi ngay vì mật khẩu chỉ có trong yêu cầu này, không được lưu vào hàng đợi. */
 function tenant_provision(Cloud $c, array $k, array $secrets): int
 {
-    $id = job_push($k['id'], 'tao');
+    // Ghi ngay là đang chạy: worker không được nhặt tác vụ này trong lúc trang web còn đang gọi Azure
+    q("INSERT INTO tac_vu (khach_id, loai, du_lieu, trang_thai, thao_tac, bat_dau) VALUES (?, 'tao', '[]', 'dang_chay', 'dang_tao', NOW())", [$k['id']]);
+    $id = (int)db()->lastInsertId();
     q('UPDATE khach SET url = ? WHERE id = ?', [$c->url($k), $k['id']]);
     try {
         $op = $c->create($k, $secrets);
-        q("UPDATE tac_vu SET trang_thai = 'dang_chay', thao_tac = ?, bat_dau = NOW() WHERE id = ?", [$op, $id]);
+        q('UPDATE tac_vu SET thao_tac = ?, bat_dau = NOW() WHERE id = ?', [$op, $id]);
         if ($op === null) job_done(q_one('SELECT * FROM tac_vu WHERE id = ?', [$id]));
     } catch (Throwable $e) {
         job_fail(q_one('SELECT * FROM tac_vu WHERE id = ?', [$id]), $e->getMessage());
@@ -83,9 +85,10 @@ function job_later(array $j, string $msg): void
 /** Một vòng: hỏi tiến độ tác vụ đang chạy, rồi bắt đầu tác vụ mới cho khách đang rảnh. Chỉ gọi từ worker (một tiến trình). */
 function jobs_tick(Cloud $c): void
 {
-    foreach (q_all("SELECT *, bat_dau < NOW() - INTERVAL " . JOB_TIMEOUT_MIN . " MINUTE qua_gio FROM tac_vu WHERE trang_thai = 'dang_chay' ORDER BY id") as $j) {
+    foreach (q_all("SELECT *, bat_dau < NOW() - INTERVAL " . JOB_TIMEOUT_MIN . " MINUTE qua_gio, bat_dau < NOW() - INTERVAL 5 MINUTE qua_5p FROM tac_vu WHERE trang_thai = 'dang_chay' ORDER BY id") as $j) {
         try {
-            if ($j['thao_tac'] === 'dang_goi') job_fail($j, 'Tiến trình bị ngắt khi đang gọi Azure. Kiểm tra trạng thái rồi chạy lại.');
+            if ($j['thao_tac'] === 'dang_tao') { if ($j['qua_5p']) job_fail($j, 'Trang web bị ngắt khi đang tạo máy. Bấm Tạo lại.'); }
+            elseif ($j['thao_tac'] === 'dang_goi') job_fail($j, 'Tiến trình bị ngắt khi đang gọi Azure. Kiểm tra trạng thái rồi chạy lại.');
             elseif ($j['thao_tac'] === null || $c->poll($j['thao_tac'])) job_done($j);
             elseif ($j['qua_gio']) job_fail($j, 'Quá ' . JOB_TIMEOUT_MIN . ' phút mà Azure chưa xong. Kiểm tra trên Azure Portal rồi chạy lại.');
         } catch (CloudRetry) {

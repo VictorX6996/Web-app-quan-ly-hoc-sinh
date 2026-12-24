@@ -28,6 +28,8 @@ function db_connect(bool $withDb): PDO
 // Dừng trang với thông báo lỗi CSDL (kèm chi tiết khi bật APP_DEBUG)
 function db_fail(string $msg, ?Throwable $e = null): never
 {
+    // Dòng lệnh: phải thoát khác 0 để script cập nhật biết là hỏng
+    if (PHP_SAPI === 'cli') { fwrite(STDERR, $msg . ($e ? ' ' . $e->getMessage() : '') . "\n"); exit(1); }
     http_response_code(500);
     exit($msg . ($e && APP_DEBUG ? '<br><small>' . htmlspecialchars($e->getMessage()) . '</small>' : ''));
 }

@@ -30,6 +30,12 @@ powershell -ExecutionPolicy Bypass -File infra\kiemtra.ps1
 
 ## Bước 1. Tạo nền tảng
 
+Bật các dịch vụ Azure cần dùng (miễn phí, làm một lần cho mỗi subscription):
+
+```powershell
+'Compute','Network','Storage','DBforMySQL','ManagedIdentity','Insights' | ForEach-Object { az provider register -n "Microsoft.$_" }
+```
+
 Tạo khóa SSH. Azure bắt buộc có, nhưng cổng SSH không mở:
 
 ```powershell

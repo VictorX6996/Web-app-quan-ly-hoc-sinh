@@ -8,7 +8,7 @@ set_error_handler(function (int $no, string $msg, string $file, int $line) {
     throw new ErrorException($msg, 0, $no, $file, $line);
 });
 const ROOT = __DIR__ . '/..';
-define('TMP', str_replace('\\', '/', sys_get_temp_dir()) . '/songka_test_' . getmypid());
+define('TMP', str_replace('\\', '/', sys_get_temp_dir()) . '/songka_test_' . getmypid() . '_' . bin2hex(random_bytes(3)));
 mkdir(TMP);
 
 function ok(mixed $cond, string $msg = 'điều kiện sai'): void { if (!$cond) throw new Exception($msg); }

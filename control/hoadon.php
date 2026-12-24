@@ -4,7 +4,7 @@ require __DIR__ . '/lib/boot.php';
 $me = require_operator();
 if (is_post()) {
     $id = (int)post_int('id'); $h = invoice_get($id);
-    if ($h && post_str('action') === 'da_nhan') flash(...(invoice_paid($id, (int)$me['id']) ? ['ok', "Đã xác nhận hóa đơn {$h['so']}." . ($h['loai'] === 'nang_cap' ? ' Việc nâng cấp đã vào hàng đợi.' : ' Đã gia hạn dịch vụ.')] : ['err', "Hóa đơn {$h['so']} đã được xử lý trước đó."]));
+    if ($h && post_str('action') === 'da_nhan' && ($r = guarded(fn() => invoice_paid($id, (int)$me['id']))) !== null) flash(...($r ? ['ok', "Đã xác nhận hóa đơn {$h['so']}." . ($h['loai'] === 'nang_cap' ? ' Việc nâng cấp đã vào hàng đợi.' : ' Đã gia hạn dịch vụ.')] : ['err', "Hóa đơn {$h['so']} đã được xử lý trước đó."]));
     if ($h && post_str('action') === 'huy') flash(...(invoice_cancel($id, (int)$me['id']) ? ['ok', "Đã hủy {$h['so']}."] : ['err', 'Chỉ hủy được hóa đơn nâng cấp chưa thanh toán.']));
     redirect('hoadon.php' . ($h ? "?id=$id" : ''));
 }

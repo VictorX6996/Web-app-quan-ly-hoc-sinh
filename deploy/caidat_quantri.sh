@@ -61,6 +61,7 @@ chmod 750 /opt/songka/bin/*.sh
 S=apache; step $S
 install -d -m 755 /opt/songka/cho/control
 echo 'Máy quản trị đã sẵn sàng, đang chờ phiên bản đầu tiên từ GitHub Actions.' > /opt/songka/cho/control/index.html
+chmod 644 /opt/songka/cho/control/index.html
 [ -e /opt/songka/current ] || ln -s /opt/songka/cho /opt/songka/current
 cat > /etc/apache2/conf-available/songka.conf <<'CONF'
 ServerTokens Prod
@@ -69,6 +70,8 @@ ServerSignature Off
   Options -Indexes +FollowSymLinks
   AllowOverride None
   Require all granted
+  # Cho PHP đọc token của máy khách
+  CGIPassAuth On
 </DirectoryMatch>
 <LocationMatch "^/+(lib|bin|migrations|config\.php|khach\.json|control\.env)(/|$)">
   Require all denied

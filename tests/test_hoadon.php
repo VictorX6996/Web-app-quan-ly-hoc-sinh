@@ -69,6 +69,31 @@ return [
         $k = make_tenant('qh', -1); throws(DomainException::class, fn() => invoice_upgrade($k['id'], 'vm', 'Standard_B2als_v2'), 'hóa đơn tháng');
         q("UPDATE khach SET trang_thai = 'tam_khoa' WHERE id = ?", [$k['id']]); throws(DomainException::class, fn() => invoice_upgrade($k['id'], 'vm', 'Standard_B2als_v2'));
     },
+    'worker chạy xen lúc đang tạo khách: không phá tác vụ tạo' => function () {
+        [$k] = tenant_create(['ma' => 'xen', 'ten' => 'X', 'khu_vuc' => 'eastasia']);
+        $c = new class implements Cloud {
+            public function url(array $k): string { return 'x'; }
+            public function create(array $k, array $s): ?string { jobs_tick(new FakeCloud); jobs_tick(new FakeCloud); return 'op:tao'; }
+            public function resizeVm(array $k, string $ma): ?string { return null; } public function resizeDb(array $k, string $ma): ?string { return null; }
+            public function growStorage(array $k, int $gb): ?string { return null; } public function suspend(array $k): ?string { return null; } public function resume(array $k): ?string { return null; }
+            public function deploy(array $k, string $v): ?string { return null; } public function poll(string $op): bool { return true; } public function metrics(array $k): array { return []; }
+            public function capacity(array $k, string $loai, string $ma): ?string { return null; }
+        };
+        $id = tenant_provision($c, $k, []); $j = q_one('SELECT * FROM tac_vu WHERE id = ?', [$id]); eq('dang_tao', tenant_get($k['id'])['trang_thai']); eq('dang_chay', $j['trang_thai']); eq('op:tao', $j['thao_tac']); eq(null, $j['loi']);
+        q("UPDATE tac_vu SET thao_tac = 'dang_tao', bat_dau = NOW() - INTERVAL 10 MINUTE WHERE id = ?", [$id]); jobs_tick(new FakeCloud); eq('loi', tenant_get($k['id'])['trang_thai'], 'web chết giữa chừng thì báo lỗi để tạo lại');
+    },
+    'không gia hạn giá cũ khi còn nâng cấp dang dở' => function () {
+        $k = make_tenant('giacu', 3); $u = invoice_upgrade($k['id'], 'vm', 'Standard_B4as_v2'); invoice_monthly();
+        $m = (int)q_val("SELECT id FROM hoa_don WHERE khach_id = ? AND loai = 'hang_thang'", [$k['id']]);
+        throws(DomainException::class, fn() => invoice_paid($m, admin_id()), $u['so']); eq('cho_tt', invoice_get($m)['trang_thai']);
+        invoice_paid($u['id'], admin_id()); throws(DomainException::class, fn() => invoice_paid($m, admin_id()), $u['so']);
+        $c = new FakeCloud; jobs_tick($c); jobs_tick($c); eq(true, invoice_paid($m, admin_id())); eq(tenant_price(tenant_get($k['id'])), invoice_get($m)['so_tien']);
+        $p = prices('db'); eq(prorate($p['Standard_B1ms']['gia_thang'], $p['Standard_B2s']['gia_thang'], 33), upgrade_quote(tenant_get($k['id']), 'db', 'Standard_B2s')[0], 'gia hạn sớm thì tính đủ số ngày');
+    },
+    'khách đang tạm khóa: không nhận tiền nâng cấp' => function () {
+        $k = make_tenant('khoa'); $u = invoice_upgrade($k['id'], 'vm', 'Standard_B2als_v2'); q("UPDATE khach SET trang_thai = 'tam_khoa' WHERE id = ?", [$k['id']]);
+        throws(DomainException::class, fn() => invoice_paid($u['id'], admin_id()), 'Mở lại'); eq('cho_tt', invoice_get($u['id'])['trang_thai']);
+    },
     'tạm khóa và mở lại' => function () {
         $k = make_tenant('tk'); job_push($k['id'], 'tam_khoa'); $c = new FakeCloud; jobs_tick($c); jobs_tick($c); eq('tam_khoa', tenant_get($k['id'])['trang_thai']);
         job_push($k['id'], 'mo_lai'); jobs_tick($c); jobs_tick($c); eq('hoat_dong', tenant_get($k['id'])['trang_thai']);

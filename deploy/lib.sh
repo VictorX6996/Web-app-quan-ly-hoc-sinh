@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Hàm dùng chung cho các script chạy trên máy ảo. Biến có thể đổi khi thử nghiệm.
 SONGKA_HOME="${SONGKA_HOME:-/opt/songka}"
 PHP="${PHP:-php}"

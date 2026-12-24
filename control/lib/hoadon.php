@@ -31,7 +31,7 @@ function upgrade_quote(array $k, string $loai, string $ma): array
     $p = prices($loai); $cur = $p[$k[MUC_COT[$loai]]] ?? null; $new = $p[$ma] ?? null;
     if (!$new || !$new['dang_ban']) throw new DomainException('Mức này không có trong bảng giá.');
     if (!$cur || $new['thu_tu'] <= $cur['thu_tu'] || $new['gia_thang'] < $cur['gia_thang']) throw new DomainException('Chỉ nâng được lên mức cao hơn mức đang dùng.');
-    $days = min(KY_NGAY, max(1, (int)round((strtotime($k['ky_den']) - strtotime('today')) / 86400)));
+    $days = max(1, (int)round((strtotime($k['ky_den']) - strtotime('today')) / 86400));
     return [max(1000, prorate($cur['gia_thang'], $new['gia_thang'], $days)), $new];
 }
 
@@ -54,12 +54,22 @@ function invoice_upgrade(int $khachId, string $loai, string $ma): array
     });
 }
 
-/** Xác nhận đã nhận tiền. Lần đầu trả true; hóa đơn đã trả / đã hủy trả false và không làm gì. */
+/**
+ * Xác nhận đã nhận tiền. Lần đầu trả true; hóa đơn đã trả / đã hủy trả false và không làm gì.
+ * Ném DomainException khi phải xử lý việc khác trước.
+ */
 function invoice_paid(int $id, int $adminId): bool
 {
     return ctx(function () use ($id, $adminId) {
         $h = q_one('SELECT * FROM hoa_don WHERE id = ? FOR UPDATE', [$id]);
         if (!$h || $h['trang_thai'] !== 'cho_tt') return false;
+        $k = q_one('SELECT * FROM khach WHERE id = ? FOR UPDATE', [$h['khach_id']]);
+        if ($h['loai'] === 'nang_cap' && $k['trang_thai'] !== 'hoat_dong') throw new DomainException('Khách không ở trạng thái hoạt động. Mở lại khách rồi hãy xác nhận hóa đơn nâng cấp.');
+        // Gia hạn khi nâng cấp còn dang dở sẽ cho dùng mức mới cả kỳ sau với giá cũ
+        if ($h['loai'] === 'hang_thang' && ($cho = q_val("SELECT h.so FROM hoa_don h LEFT JOIN tac_vu t ON t.hoa_don_id = h.id WHERE h.khach_id = ? AND h.loai = 'nang_cap'
+                AND (h.trang_thai = 'cho_tt' OR (h.trang_thai = 'da_tt' AND t.trang_thai <> 'xong')) LIMIT 1", [$k['id']]))) {
+            throw new DomainException("Hóa đơn nâng cấp $cho chưa xong. Hãy xác nhận hoặc hủy, chờ nâng cấp xong rồi gia hạn: tiền tháng có thể thay đổi.");
+        }
         q("UPDATE hoa_don SET trang_thai = 'da_tt', tra_luc = NOW(), xac_nhan_boi = ? WHERE id = ?", [$adminId, $id]);
         if ($h['loai'] === 'nang_cap') job_push((int)$h['khach_id'], 'nang_cap', ['loai' => $h['muc_loai'], 'ma' => $h['muc_ma']], $id);
         else q('UPDATE khach SET ky_tu = ?, ky_den = ? WHERE id = ?', [$h['ky_tu'], $h['ky_den'], $h['khach_id']]);

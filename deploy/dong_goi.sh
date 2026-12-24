@@ -6,7 +6,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 v="${1:?Thiếu phiên bản}"
 [[ "$v" =~ ^[0-9A-Za-z][0-9A-Za-z.-]{0,39}$ ]] || { echo "Phiên bản không hợp lệ" >&2; exit 1; }
-rm -rf dist/tmp && mkdir -p dist/tmp/khach dist/tmp/quantri
+mkdir -p dist
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+mkdir "$tmp/khach" "$tmp/quantri"
+chmod 755 "$tmp"/*
 
 # Liệt kê rõ từng mục được đưa vào gói: tệp mới không tự lọt ra ngoài
 khach=(admin giaovien hocsinh includes assets config
@@ -16,15 +19,14 @@ khach=(admin giaovien hocsinh includes assets config
 quantri=(control includes assets deploy config/.htaccess)
 
 copy() { local d="$1"; shift; for f in "$@"; do mkdir -p "$d/$(dirname "$f")"; cp -R "$f" "$d/$(dirname "$f")/"; done; echo "$v" > "$d/VERSION"; }
-copy dist/tmp/khach "${khach[@]}"
-copy dist/tmp/quantri "${quantri[@]}"
+copy "$tmp/khach" "${khach[@]}"
+copy "$tmp/quantri" "${quantri[@]}"
 # Mẫu hạ tầng cho khách đã biên dịch (CI tạo bằng bicep build)
-if [ -f infra/khach.json ]; then cp infra/khach.json dist/tmp/quantri/control/khach.json; fi
+if [ -f infra/khach.json ]; then cp infra/khach.json "$tmp/quantri/control/khach.json"; fi
 
 for x in khach quantri; do
   n="songka-$v"; [ $x = quantri ] && n="songka-quantri-$v"
-  tar --owner=0 --group=0 -czf "dist/$n.tar.gz" -C "dist/tmp/$x" .
+  tar --owner=0 --group=0 -czf "dist/$n.tar.gz" -C "$tmp/$x" .
   (cd dist && sha256sum "$n.tar.gz" > "$n.tar.gz.sha256")
 done
-rm -rf dist/tmp
 ls -l dist/*"$v"*

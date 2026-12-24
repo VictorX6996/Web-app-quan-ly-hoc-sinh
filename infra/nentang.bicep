@@ -64,12 +64,12 @@ module quyen 'quyen.bicep' = {
   params: { danhTinhQuanTri: quanTri.outputs.danhTinhVm }
 }
 
-// Xem hạn mức và mức máy nằm ở cấp subscription: vai trò riêng chỉ gồm 3 quyền đọc
+// Xem hạn mức và mức máy nằm ở cấp subscription: vai trò riêng chỉ gồm vài quyền đọc
 resource vaiTroHanMuc 'Microsoft.Authorization/roleDefinitions@2022-04-01' = {
   name: guid(subscription().id, 'songka-han-muc')
   properties: {
     roleName: 'Song Ka - Xem han muc'
-    description: 'Đọc hạn mức vCPU và danh sách mức máy, mức MySQL.'
+    description: 'Đọc hạn mức vCPU, danh sách mức máy, mức MySQL và tiến độ thao tác.'
     type: 'CustomRole'
     assignableScopes: [subscription().id]
     permissions: [
@@ -78,6 +78,10 @@ resource vaiTroHanMuc 'Microsoft.Authorization/roleDefinitions@2022-04-01' = {
           'Microsoft.Compute/skus/read'
           'Microsoft.Compute/locations/usages/read'
           'Microsoft.DBforMySQL/locations/capabilitySets/read'
+          // Hỏi tiến độ thao tác: địa chỉ nằm ngoài nhóm tài nguyên của khách
+          'Microsoft.Compute/locations/operations/read'
+          'Microsoft.DBforMySQL/locations/azureAsyncOperation/read'
+          'Microsoft.DBforMySQL/locations/operationResults/read'
         ]
         notActions: []
       }

@@ -18,7 +18,9 @@ function api_out(int $code, array $d): never
 /** Kiểm tra phương thức + token; trả về [khách, dữ liệu gửi lên]. */
 function api_begin(string $method): array
 {
+    // Apache + mod_php không đưa Authorization vào $_SERVER, phải lấy từ tiêu đề gốc
     $auth = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
+    if ($auth === '' && function_exists('getallheaders')) $auth = array_change_key_case(getallheaders())['authorization'] ?? '';
     $k = preg_match('/^Bearer (\S+)$/', $auth, $m) ? tenant_by_token($m[1]) : null;
     if (!$k) api_out(401, ['loi' => 'Không xác thực được.']);
     if ($_SERVER['REQUEST_METHOD'] !== $method) api_out(405, ['loi' => 'Sai phương thức.']);
