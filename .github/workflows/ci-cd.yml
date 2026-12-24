@@ -1,0 +1,118 @@
+name: CI/CD
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - db: mysql:8.4
+            health: mysqladmin ping -h 127.0.0.1 -uroot -pthu
+          - db: mariadb:10.11
+            health: mariadb-admin ping -h 127.0.0.1 -uroot -pthu
+    name: Test ${{ matrix.db }}
+    services:
+      db:
+        image: ${{ matrix.db }}
+        env:
+          MYSQL_ROOT_PASSWORD: thu
+          MARIADB_ROOT_PASSWORD: thu
+        ports: ['3306:3306']
+        options: --health-cmd="${{ matrix.health }}" --health-interval=5s --health-timeout=5s --health-retries=30
+    env:
+      TEST_DB_HOST: 127.0.0.1
+      TEST_DB_PORT: '3306'
+      TEST_DB_USER: root
+      TEST_DB_PASS: thu
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: pdo_mysql, mbstring, curl, zip
+          coverage: none
+      - name: Cú pháp PHP
+        run: git ls-files -z '*.php' | xargs -0 -n1 -P4 php -l | grep -v '^No syntax errors' && exit 1 || true
+      - name: Cú pháp script
+        run: shellcheck -S error deploy/*.sh
+      - name: Không có dữ liệu người dùng hoặc bí mật trong kho
+        run: |
+          bad=$(git ls-files 'uploads/*' 'backups/*' 'exports/*' '*.env' 'database/du_lieu.sql' 'database/tai_khoan_thu.txt' | grep -v '\.htaccess$' || true)
+          bad="$bad$(git grep -lE -e '-----BEGIN [A-Z ]*PRIVATE KEY-----|AccountKey=[A-Za-z0-9+/]{40}|gh[pousr]_[A-Za-z0-9]{36}|eyJ[A-Za-z0-9_-]{20,}\.eyJ' -- . ':!.github' || true)"
+          [ -z "$bad" ] || { echo "Không được đưa lên kho: $bad"; exit 1; }
+      - name: Test
+        run: php tests/run.php
+
+  bicep:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Biên dịch hạ tầng
+        run: |
+          az bicep install
+          az bicep build -f infra/nentang.bicep --stdout > /dev/null
+          az bicep build -f infra/khach.bicep --outfile infra/khach.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: khach-json
+          path: infra/khach.json
+
+  # Chỉ chạy khi đẩy lên main và đã khai báo biến Azure (xem docs/TRIEN_KHAI_AZURE.md)
+  deploy:
+    needs: [test, bicep]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.AZURE_CLIENT_ID != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    environment: production
+    # Không bao giờ hai đợt phát hành cùng lúc, không hủy đợt đang chạy
+    concurrency:
+      group: phat-hanh
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      KHO: ${{ vars.AZURE_KHO }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: khach-json
+          path: infra
+      - name: Đóng gói
+        run: |
+          V="$(date -u +%Y.%m.%d).${GITHUB_RUN_NUMBER}-$(git rev-parse --short=7 HEAD)"
+          echo "V=$V" >> "$GITHUB_ENV"
+          bash deploy/dong_goi.sh "$V"
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Tải gói lên kho riêng tư
+        run: az storage blob upload-batch --auth-mode login --account-name "$KHO" -d phathanh -s dist --pattern "*$V*" --overwrite true -o none
+      - name: Cập nhật máy quản trị rồi lần lượt từng khách
+        run: |
+          loc=$(az vm show -g rg-songka-quantri -n vm-quantri --query location -o tsv)
+          az vm run-command create -g rg-songka-quantri --vm-name vm-quantri -n phathanh -l "$loc" --timeout-in-seconds 3300 -o none \
+            --script "# lượt $GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT
+          bash /opt/songka/bin/capnhat_quantri.sh $V"
+          az vm run-command show -g rg-songka-quantri --vm-name vm-quantri -n phathanh --expand instanceView --query instanceView -o json > kq.json
+          jq -r '"Trạng thái: \(.executionState), mã thoát: \(.exitCode)", .output, .error' kq.json
+          jq -e '.executionState == "Succeeded" and .exitCode == 0' kq.json > /dev/null

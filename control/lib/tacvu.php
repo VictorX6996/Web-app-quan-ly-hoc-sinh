@@ -59,6 +59,8 @@ function job_done(array $j): void
         }
         if ($j['loai'] === 'tam_khoa') q("UPDATE khach SET trang_thai = 'tam_khoa' WHERE id = ?", [$kid]);
         if ($j['loai'] === 'mo_lai') q("UPDATE khach SET trang_thai = 'hoat_dong' WHERE id = ?", [$kid]);
+        // Khách bị tạm khóa trong lúc phát hành bản mới thì mở lại xong sẽ cập nhật
+        if ($j['loai'] === 'mo_lai' && ($v = release_current()) && $v !== tenant_get($kid)['phien_ban']) job_push($kid, 'cap_nhat', ['phien_ban' => $v]);
         if ($j['loai'] === 'cap_nhat') q('UPDATE khach SET phien_ban = ? WHERE id = ?', [$d['phien_ban'], $kid]);
         q("UPDATE tac_vu SET trang_thai = 'xong', xong_luc = NOW(), loi = NULL WHERE id = ?", [$j['id']]);
     });

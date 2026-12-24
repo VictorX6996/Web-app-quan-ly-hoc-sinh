@@ -14,6 +14,8 @@ database/tai_khoan_thu.txt
 !*.env.mau
 var/
 dist/
+infra/*.json
+control/khach.json
 
 # Tài liệu nhóm, tệp thử
 .a/

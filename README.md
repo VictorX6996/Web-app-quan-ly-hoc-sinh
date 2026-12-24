@@ -2,6 +2,17 @@
 
 PHP thuần + MySQL (MariaDB của XAMPP). Giao diện theo bản mẫu `.a/Song Ka Edu – Quản lý học sinh và giáo viên.html`.
 
+## Bản SaaS (nhiều trung tâm thuê)
+
+Cùng mã nguồn này chạy được theo hai cách: một trung tâm trên XAMPP (phần dưới, không đổi), hoặc dịch vụ cho nhiều trung tâm trên Azure,
+mỗi trung tâm một máy ảo và một database riêng.
+
+- `control/`: web quản trị (khách, bảng giá, hóa đơn QR, nâng cấp, phiên bản). Không có trong gói cài cho khách.
+- `infra/`, `deploy/`, `.github/workflows/`: hạ tầng Azure, script cài đặt và cập nhật, phát hành tự động.
+- Đưa lên Azure: [docs/TRIEN_KHAI_AZURE.md](docs/TRIEN_KHAI_AZURE.md)
+- Xem thử trên máy: `powershell -ExecutionPolicy Bypass -File tools\xemthu.ps1`
+- Chạy test: `C:\xampp\php\php.exe tests\run.php` (dùng MariaDB tạm ở cổng 3399, không đụng dữ liệu XAMPP)
+
 ## Chạy trên XAMPP
 
 1. Bật **Apache** và **MySQL** trong XAMPP Control Panel.
