@@ -1,0 +1,76 @@
+<?php
+require __DIR__ . '/control_lib.php';
+control_boot('hd');
+$jobs = fn(int $k) => (int)q_val('SELECT COUNT(*) FROM tac_vu WHERE khach_id = ?', [$k]);
+return [
+    'tính tiền theo ngày còn lại, làm tròn lên 1.000đ' => function () {
+        eq(100000, prorate(300000, 600000, 10)); eq(24000, prorate(100000, 200000, 7)); eq(300000, prorate(300000, 600000, 30));
+    },
+    'mã khách: chỉ chữ thường và số, không trùng' => function () {
+        foreach (['', 'A b', '../x', 'a', str_repeat('a', 21), '1abc'] as $bad) throws(DomainException::class, fn() => tenant_create(['ma' => $bad, 'ten' => 'X', 'khu_vuc' => 'eastasia']));
+        throws(DomainException::class, fn() => tenant_create(['ma' => 'abc', 'ten' => 'X', 'khu_vuc' => 'sao-hoa']));
+        [$k, $tok] = tenant_create(['ma' => 'kt', 'ten' => 'X', 'khu_vuc' => 'eastasia']);
+        eq(64, strlen($tok)); eq(hash('sha256', $tok), $k['token_bam']);
+        throws(DomainException::class, fn() => tenant_create(['ma' => 'kt', 'ten' => 'X', 'khu_vuc' => 'eastasia']));
+    },
+    'nâng cấp: đúng giá, chặn mức thấp hơn và đơn trùng' => function () {
+        $k = make_tenant('nc', 10); $p = prices('vm'); $cur = $p['Standard_B2ats_v2']; $new = $p['Standard_B2als_v2'];
+        $h = invoice_upgrade($k['id'], 'vm', 'Standard_B2als_v2');
+        eq(prorate($cur['gia_thang'], $new['gia_thang'], 10), (int)$h['so_tien']); eq('cho_tt', $h['trang_thai']); ok(preg_match('/^SK\d{6}$/', $h['so']));
+        throws(DomainException::class, fn() => invoice_upgrade($k['id'], 'vm', 'Standard_B2as_v2'), 'đang chờ');
+        throws(DomainException::class, fn() => invoice_upgrade($k['id'], 'db', 'Standard_B1ms'), 'cao hơn');
+        throws(DomainException::class, fn() => invoice_upgrade($k['id'], 'db', 'khong-co'));
+        invoice_upgrade($k['id'], 'luu_tru', 'gb64');
+        eq('Standard_B2ats_v2', tenant_get($k['id'])['vm_ma'], 'chưa trả tiền thì chưa đổi');
+        eq(0, count((new FakeCloud)->calls));
+    },
+    'trả tiền hai lần chỉ nâng cấp một lần' => function () use ($jobs) {
+        $k = make_tenant('hai'); $k2 = make_tenant('khac'); $h = invoice_upgrade($k['id'], 'db', 'Standard_B2s');
+        eq(true, invoice_paid($h['id'], admin_id())); eq(false, invoice_paid($h['id'], admin_id())); eq(1, $jobs($k['id']));
+        $c = new FakeCloud; jobs_tick($c); eq([['resizeDb', 'hai', 'Standard_B2s']], $c->calls);
+        eq('Standard_B1ms', tenant_get($k['id'])['db_ma'], 'Azure chưa xong thì chưa đổi');
+        jobs_tick($c); eq('Standard_B2s', tenant_get($k['id'])['db_ma']); eq(1, count($c->calls)); eq($k2, tenant_get($k2['id']), 'khách khác không đổi');
+        eq(false, invoice_cancel($h['id'], admin_id()), 'đã trả thì không hủy được');
+    },
+    'Azure lỗi: hóa đơn vẫn đã trả, chạy lại được, lỗi tạm thời tự thử lại' => function () {
+        $k = make_tenant('loi'); $h = invoice_upgrade($k['id'], 'luu_tru', 'gb32'); invoice_paid($h['id'], admin_id());
+        $c = new FakeCloud; $c->fail['growStorage'] = new CloudRetry('bận'); jobs_tick($c);
+        $j = q_one('SELECT * FROM tac_vu WHERE khach_id = ?', [$k['id']]); eq('cho', $j['trang_thai']); eq(1, (int)$j['lan_thu']); ok($j['thu_lai_luc']);
+        jobs_tick($c); eq(1, count($c->calls), 'chưa tới giờ thì chưa thử lại');
+        q('UPDATE tac_vu SET thu_lai_luc = NULL WHERE id = ?', [$j['id']]);
+        $c->fail['growStorage'] = new RuntimeException('hỏng'); jobs_tick($c);
+        $j = q_one('SELECT * FROM tac_vu WHERE id = ?', [$j['id']]); eq('loi', $j['trang_thai']); has('hỏng', $j['loi']);
+        eq('da_tt', q_val('SELECT trang_thai FROM hoa_don WHERE id = ?', [$h['id']]));
+        throws(DomainException::class, fn() => invoice_upgrade($k['id'], 'luu_tru', 'gb64'), 'đang chờ');
+        $c->fail = []; ok(job_retry($j['id'])); jobs_tick($c); jobs_tick($c); eq('gb32', tenant_get($k['id'])['luu_tru_ma']);
+        eq(false, job_retry($j['id']), 'đã xong thì không chạy lại');
+    },
+    'mỗi khách một tác vụ một lúc, khách khác vẫn chạy' => function () {
+        $a = make_tenant('ka'); $b = make_tenant('kb');
+        foreach ([['vm', 'Standard_B2als_v2'], ['db', 'Standard_B2s']] as [$l, $m]) invoice_paid(invoice_upgrade($a['id'], $l, $m)['id'], admin_id());
+        invoice_paid(invoice_upgrade($b['id'], 'vm', 'Standard_B2als_v2')['id'], admin_id());
+        $c = new FakeCloud; $c->busy = ['op:resizeVm:ka']; jobs_tick($c); jobs_tick($c);
+        eq([['resizeVm', 'ka', 'Standard_B2als_v2'], ['resizeVm', 'kb', 'Standard_B2als_v2']], $c->calls);
+        eq('Standard_B2als_v2', tenant_get($b['id'])['vm_ma']);
+        $c->busy = []; jobs_tick($c); jobs_tick($c); jobs_tick($c); eq('Standard_B2s', tenant_get($a['id'])['db_ma']);
+    },
+    'hóa đơn tháng: tạo trước 7 ngày, không trùng, trả xong gia hạn 30 ngày' => function () {
+        q("UPDATE khach SET trang_thai = 'tam_khoa'"); $k = make_tenant('th', 7); make_tenant('th2', 8);
+        eq(1, invoice_monthly()); eq(0, invoice_monthly());
+        $h = q_one("SELECT * FROM hoa_don WHERE khach_id = ? AND loai = 'hang_thang'", [$k['id']]); eq(tenant_price($k), (int)$h['so_tien']);
+        invoice_paid($h['id'], admin_id()); eq(date('Y-m-d', strtotime('+37 days')), tenant_get($k['id'])['ky_den']); eq(0, invoice_monthly());
+    },
+    'nâng cấp khi đã có hóa đơn tháng sau: tiền tháng sau tính lại' => function () {
+        $k = make_tenant('tl', 5); invoice_monthly(); $h = invoice_upgrade($k['id'], 'vm', 'Standard_B4as_v2'); invoice_paid($h['id'], admin_id());
+        $c = new FakeCloud; jobs_tick($c); jobs_tick($c);
+        eq(tenant_price(tenant_get($k['id'])), (int)q_val("SELECT so_tien FROM hoa_don WHERE khach_id = ? AND loai = 'hang_thang'", [$k['id']]));
+    },
+    'quá hạn thì phải trả hóa đơn tháng trước khi nâng cấp; tạm khóa không đặt được' => function () {
+        $k = make_tenant('qh', -1); throws(DomainException::class, fn() => invoice_upgrade($k['id'], 'vm', 'Standard_B2als_v2'), 'hóa đơn tháng');
+        q("UPDATE khach SET trang_thai = 'tam_khoa' WHERE id = ?", [$k['id']]); throws(DomainException::class, fn() => invoice_upgrade($k['id'], 'vm', 'Standard_B2als_v2'));
+    },
+    'tạm khóa và mở lại' => function () {
+        $k = make_tenant('tk'); job_push($k['id'], 'tam_khoa'); $c = new FakeCloud; jobs_tick($c); jobs_tick($c); eq('tam_khoa', tenant_get($k['id'])['trang_thai']);
+        job_push($k['id'], 'mo_lai'); jobs_tick($c); jobs_tick($c); eq('hoat_dong', tenant_get($k['id'])['trang_thai']);
+    },
+];
