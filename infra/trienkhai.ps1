@@ -1,7 +1,7 @@
 ﻿# Tạo nền tảng SaaS trên Azure (bước 1 trong docs/TRIEN_KHAI_AZURE.md). Hỏi mật khẩu và tài khoản nhận tiền, không ghi ra tệp.
 #   powershell -ExecutionPolicy Bypass -File infra\trienkhai.ps1          tạo thật (tính tiền theo giờ)
 #   powershell -ExecutionPolicy Bypass -File infra\trienkhai.ps1 -XemTruoc    chỉ xem trước, không tạo gì
-param([string]$Kho = 'VictorX6996/Web-app-quan-ly-hoc-sinh', [string]$KhuVuc = 'malaysiawest', [switch]$XemTruoc)
+param([string]$Kho = 'VictorX6996/Web-app-quan-ly-hoc-sinh', [string]$KhuVuc = 'malaysiawest', [string]$GithubSubject = '', [switch]$XemTruoc)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $az = "$env:ProgramFiles\Microsoft SDKs\Azure\CLI2\wbin\az.cmd"
@@ -34,6 +34,13 @@ try {
         if ($LASTEXITCODE) { throw 'Không tạo được khóa SSH.' }
     }
     $env:SK_SSH = (Get-Content "$khoa.pub" -Raw).Trim(); $env:SK_KHO = $Kho; $env:SK_KHUVUC = $KhuVuc
+    # GitHub ghi cả mã số chủ kho và mã số kho vào định danh OIDC. Kho riêng tư: truyền sẵn -GithubSubject
+    if (-not $GithubSubject) {
+        [Net.ServicePointManager]::SecurityProtocol = 'Tls12'
+        try { $r = Invoke-RestMethod "https://api.github.com/repos/$Kho" } catch { throw "Không đọc được kho $Kho. Kho riêng tư thì thêm -GithubSubject 'repo:<chủ>@<mã số>/<tên>@<mã số>:environment:production'." }
+        $GithubSubject = "repo:$($r.owner.login)@$($r.owner.id)/$($r.name)@$($r.id):environment:production"
+    }
+    $env:SK_SUBJECT = $GithubSubject
     $ErrorActionPreference = 'Continue'
     if ($XemTruoc) { & $az deployment sub what-if -l $KhuVuc -p "$PSScriptRoot\nentang.bicepparam" --result-format ResourceIdOnly; exit $LASTEXITCODE }
     Write-Host "`nĐang tạo, mất khoảng 10 phút. Đừng đóng cửa sổ này..."
@@ -41,6 +48,6 @@ try {
     if ($LASTEXITCODE) { Write-Host 'CHƯA XONG: xem lỗi ở trên.'; exit 1 }
     Write-Host 'XONG: nền tảng đã được tạo.'
 } finally {
-    'SK_MATKHAU', 'SK_BIN', 'SK_STK', 'SK_TEN', 'SK_SSH', 'SK_KHO', 'SK_KHUVUC' | ForEach-Object { Remove-Item "env:$_" -ErrorAction SilentlyContinue }
+    'SK_MATKHAU', 'SK_BIN', 'SK_STK', 'SK_TEN', 'SK_SSH', 'SK_KHO', 'SK_KHUVUC', 'SK_SUBJECT' | ForEach-Object { Remove-Item "env:$_" -ErrorAction SilentlyContinue }
     if ($XemTruoc -and $khoa -like "$env:TEMP*") { Remove-Item $khoa, "$khoa.pub" -ErrorAction SilentlyContinue }
 }

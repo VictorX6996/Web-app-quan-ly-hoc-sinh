@@ -3,6 +3,7 @@ using 'nentang.bicep'
 
 param khuVuc = readEnvironmentVariable('SK_KHUVUC')
 param khoGithub = readEnvironmentVariable('SK_KHO')
+param githubSubject = readEnvironmentVariable('SK_SUBJECT')
 param khoaSsh = readEnvironmentVariable('SK_SSH')
 param matKhauQuanTri = readEnvironmentVariable('SK_MATKHAU')
 param nganHangBin = readEnvironmentVariable('SK_BIN')

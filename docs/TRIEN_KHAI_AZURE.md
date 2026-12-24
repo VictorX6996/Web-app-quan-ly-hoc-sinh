@@ -60,7 +60,7 @@ Trong kho GitHub:
 
 Lần chạy đầu xong thì mở địa chỉ `diaChiQuanTri`, đăng nhập bằng tài khoản `quantri`. Vào **Bảng giá** sửa giá mẫu trước khi bán.
 
-Nếu bước `azure/login` báo `No matching federated identity record`, so dòng `subject` in trong lỗi với tham số `githubSubject`, rồi thêm `param githubSubject = '<dòng đó>'` vào `infra/nentang.bicepparam` rồi chạy lại bước 1.
+Nếu bước `azure/login` báo `No matching federated identity record`, so dòng `subject` in trong lỗi với định danh đã khai báo, rồi chạy lại bước 1 kèm `-GithubSubject '<dòng đó>'`.
 
 ## Bước 3. Tạo khách
 
