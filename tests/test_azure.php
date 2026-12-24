@@ -82,7 +82,7 @@ return [
         $f->op = 'Failed'; $op = $c->create($k, $s); $p = $f->sent('PUT')[0]; foreach (['Aa1quantri', 'Aa1ungdung', $s['token']] as $x) lacks($x, $op);
         $pr = $p[2]['properties']; eq('Incremental', $pr['mode']); eq('eastasia', $pr['parameters']['khuVuc']['value']); eq(20, $pr['parameters']['dungLuongGb']['value']);
         $boot = base64_decode($pr['parameters']['kichBan']['value']); has("export DB_APP_PASS='Aa1ungdung'", $boot); has("export PHIEN_BAN='1.0'", $boot); has('songka-az1-abc123.mysql.database.azure.com', $boot);
-        foreach ($pr['template']['parameters'] ?? [] as $n => $d) if (in_array($n, ['kichBan', 'matKhauDb'], true)) eq('securestring', strtolower($d['type']));
+        foreach ($pr['template']->parameters ?? [] as $n => $d) if (in_array($n, ['kichBan', 'matKhauDb'], true)) eq('securestring', strtolower($d->type));
         try { $c->poll($op); ok(false); } catch (RuntimeException $e) { has('QuotaExceeded', $e->getMessage()); lacks('Aa1', $e->getMessage()); }
         [$c, $f] = $new(); $f->err['PUT '] = [400, 'InvalidTemplate', 'gia tri Aa1quantri sai']; try { $c->create($k, $s); ok(false); } catch (RuntimeException $e) { lacks('Aa1quantri', $e->getMessage()); }
         [$c, $f] = $new(); $f->cores = 5; $f->err['/vm-az1?$expand'] = [404, 'ResourceNotFound', 'chưa có']; throws(RuntimeException::class, fn() => $c->create($k, $s), 'vCPU'); eq([], $f->sent('PUT'));
@@ -100,5 +100,11 @@ return [
     'mở lại khách đang ở bản cũ thì tự cập nhật lên bản hiện hành' => function () {
         $a = make_tenant('cu'); q("UPDATE khach SET trang_thai = 'tam_khoa', phien_ban = '0.9' WHERE id = ?", [$a['id']]); q("UPDATE phien_ban SET trang_thai = 'xong'");
         job_push($a['id'], 'mo_lai'); $c = new FakeCloud; for ($i = 0; $i < 6; $i++) jobs_tick($c); eq([['resume', 'cu', null], ['deploy', 'cu', '1.0']], $c->calls); eq('1.0', tenant_get($a['id'])['phien_ban']);
+    },
+    'mẫu hạ tầng gửi đi nguyên vẹn: khối rỗng {} không biến thành danh sách []' => function () use ($cfg, $k) {
+        $mau = '{"parameters":{"ma":{"type":"string"}},"resources":[{"identity":{"userAssignedIdentities":{"[x]":{}}},"dependsOn":[]}],"outputs":{}}';
+        file_put_contents(TMP . '/mau.json', $mau); $f = new FakeArm; $c = new AzureCloud($f, $cfg + ['mau' => TMP . '/mau.json'], fn() => null);
+        $c->create($k, ['token' => str_repeat('a', 64), 'db_admin_pass' => 'Aa1x', 'db_app_pass' => 'Aa1y', 'admin_hash' => 'h']);
+        eq($mau, json_encode($f->sent('PUT')[0][2]['properties']['template'], JSON_UNESCAPED_UNICODE));
     },
 ];

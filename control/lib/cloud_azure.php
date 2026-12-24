@@ -104,11 +104,12 @@ final class AzureCloud implements Cloud
         }
     }
 
-    private function template(): array
+    /** Giữ dạng đối tượng: đọc thành mảng thì khối rỗng {} bị gửi đi thành [] và Azure từ chối. */
+    private function template(): object
     {
-        $f = APP_ROOT . '/control/khach.json';
-        if (!is_file($f)) { if (CLOUD === 'azure') throw new RuntimeException('Gói phát hành thiếu control/khach.json (biên dịch từ infra/khach.bicep).'); return []; }
-        return json_decode(file_get_contents($f), true, 512, JSON_THROW_ON_ERROR);
+        $f = $this->cfg['mau'] ?? APP_ROOT . '/control/khach.json';
+        if (!is_file($f)) { if (CLOUD === 'azure') throw new RuntimeException('Gói phát hành thiếu control/khach.json (biên dịch từ infra/khach.bicep).'); return new stdClass; }
+        return json_decode(file_get_contents($f), false, 512, JSON_THROW_ON_ERROR);
     }
 
     /** Script khởi tạo: biến môi trường + script cài đặt. Bí mật không được ghi thành tệp trên máy khách. */
