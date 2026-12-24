@@ -93,7 +93,7 @@ systemctl restart apache2
 S=worker; step $S
 cat > /etc/systemd/system/songka-worker.service <<'UNIT'
 [Unit]
-Description=Song Ka SaaS worker
+Description=EduHub worker
 After=network-online.target mariadb.service
 [Service]
 User=www-data

@@ -1,4 +1,4 @@
-# Triển khai Song Ka SaaS lên Azure
+# Triển khai EduHub lên Azure
 
 ## Hệ thống gồm những gì
 

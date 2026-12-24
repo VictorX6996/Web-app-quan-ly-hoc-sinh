@@ -29,7 +29,7 @@ function ct_header(string $title, string $active): void
 <body>
 <div class="app">
   <aside class="side">
-    <a class="brand" href="<?= e(url('index.php')) ?>"><i></i><?= e(APP_NAME) ?></a>
+    <a class="brand" href="<?= e(url('index.php')) ?>"><i></i><?= e(APP_NAME) ?><small><?= e(APP_SLOGAN) ?></small></a>
     <nav aria-label="Chức năng">
     <?php foreach (CT_MENU as $f => $t): ?>
       <a href="<?= e(url($f)) ?>" class="<?= $f === $active ? 'on' : '' ?>"<?= $f === $active ? ' aria-current="page"' : '' ?>><?= e($t) ?></a>

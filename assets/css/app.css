@@ -346,6 +346,17 @@ input,select,textarea{
     padding: 0 10px 14px;
 }
 
+/* Dòng chú thích dưới tên (web quản trị) */
+
+.brand small{
+    display: block;
+    line-height: 1.4;
+    font-weight: 400;
+    font-size: 12.5px;
+    font-style: italic;
+    color: var(--mute);
+}
+
 .side a{
     display: block;
     padding: 9px 12px;

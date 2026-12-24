@@ -28,7 +28,7 @@ if (is_post()) {
 <html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Đăng nhập – <?= e(APP_NAME) ?></title>
 <link rel="stylesheet" href="<?= e(asset('assets/css/app.css')) ?>"></head>
 <body><main class="content" style="max-width:420px;margin:12vh auto 0">
-<h1><?= e(APP_NAME) ?></h1><p class="note">Trang vận hành dịch vụ cho nhiều trung tâm.</p><?= flash_html() ?>
+<h1 style="margin-bottom:0"><?= e(APP_NAME) ?></h1><p class="note" style="margin-top:2px"><em><?= e(APP_SLOGAN) ?></em></p><p class="note">Trang vận hành dịch vụ cho nhiều trung tâm.</p><?= flash_html() ?>
 <?php if ($error): ?><div class="alert err" role="alert"><?= e($error) ?></div><?php endif; ?>
 <form method="post" class="form" style="grid-template-columns:1fr"><?= csrf_field() ?>
 <?= input_field('username', 'Tên đăng nhập', $user, ['required' => true, 'attrs' => ' autocomplete="username"']) ?>
