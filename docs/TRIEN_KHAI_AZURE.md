@@ -36,25 +36,19 @@ Bật các dịch vụ Azure cần dùng (miễn phí, làm một lần cho mỗ
 'Compute','Network','Storage','DBforMySQL','ManagedIdentity','Insights' | ForEach-Object { az provider register -n "Microsoft.$_" }
 ```
 
-Tạo khóa SSH. Azure bắt buộc có, nhưng cổng SSH không mở:
+Xem trước những gì sẽ được tạo (chưa tính tiền):
 
 ```powershell
-ssh-keygen -t rsa -b 3072 -f "$env:USERPROFILE\.ssh\songka" -N '""'
+powershell -ExecutionPolicy Bypass -File infra\trienkhai.ps1 -XemTruoc
 ```
 
-Xem trước những gì sẽ được tạo. Azure CLI hỏi `matKhauQuanTri` (ít nhất 12 ký tự, là mật khẩu đăng nhập web quản trị), gõ không hiện chữ:
-
-```powershell
-az deployment sub what-if -l malaysiawest -f infra/nentang.bicep --parameters khoGithub=TamPhamNang/WEB-SONGKAEDU khoaSsh=@$env:USERPROFILE\.ssh\songka.pub nganHangBin=<BIN 6 số> nganHangStk=<số tài khoản> nganHangTen="<TÊN CHỦ TÀI KHOẢN>"
-```
-
-Đúng ý thì chạy lại, đổi `what-if` thành `create -n songka-nentang`. Mất khoảng 10 phút. Xem kết quả:
+Đúng ý thì bỏ `-XemTruoc` để tạo thật, mất khoảng 10 phút. Script hỏi mật khẩu web quản trị và tài khoản nhận tiền. Kho GitHub khác thì thêm `-Kho chủ/tên`. Xem kết quả:
 
 ```powershell
 az deployment sub show -n songka-nentang --query properties.outputs
 ```
 
-Muốn đặt máy quản trị ở khu vực khác, thêm `khuVuc=<khu vực>`.
+Muốn đặt máy quản trị ở khu vực khác, thêm `-KhuVuc <khu vực>`.
 
 ## Bước 2. Nối GitHub
 
@@ -66,7 +60,7 @@ Trong kho GitHub:
 
 Lần chạy đầu xong thì mở địa chỉ `diaChiQuanTri`, đăng nhập bằng tài khoản `quantri`. Vào **Bảng giá** sửa giá mẫu trước khi bán.
 
-Nếu bước `azure/login` báo `No matching federated identity record`, so dòng `subject` in trong lỗi với tham số `githubSubject`, rồi chạy lại bước 1 kèm `githubSubject=<dòng đó>`.
+Nếu bước `azure/login` báo `No matching federated identity record`, so dòng `subject` in trong lỗi với tham số `githubSubject`, rồi thêm `param githubSubject = '<dòng đó>'` vào `infra/nentang.bicepparam` rồi chạy lại bước 1.
 
 ## Bước 3. Tạo khách
 
