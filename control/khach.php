@@ -65,7 +65,7 @@ if ($slip) {
     if (get_str('ma') !== '') echo '<div class="alert err">Không tìm thấy khách.</div>';
     echo page_head('Khách hàng');
     $opt = fn($l) => array_map(fn($m) => $m['ten'] . ($l === 'luu_tru' ? '' : ' · ' . spec_text($m)) . ' · ' . money($m['gia_thang']), array_filter(prices($l), fn($m) => $m['dang_ban']));
-    echo panel('Tạo khách mới', '<form method="post" class="form" onsubmit="this.querySelector(\'button\').disabled=true">' . csrf_field() . '<input type="hidden" name="action" value="tao">'
+    echo panel('Tạo khách mới', '<form method="post" class="form" style="border:0;padding:0;margin:0" onsubmit="this.querySelector(\'button\').disabled=true">' . csrf_field() . '<input type="hidden" name="action" value="tao">'
         . input_field('ma', 'Mã khách', $old['ma'] ?? '', ['required' => true, 'hint' => '2–20 chữ thường và số, nằm trong địa chỉ web, không đổi được', 'attrs' => ' pattern="[a-z][a-z0-9]{1,19}" maxlength="20"'])
         . input_field('ten', 'Tên trung tâm', $old['ten'] ?? '', ['required' => true, 'attrs' => ' maxlength="100"'])
         . input_field('email', 'Email liên hệ', $old['email'] ?? '', ['type' => 'email'])
