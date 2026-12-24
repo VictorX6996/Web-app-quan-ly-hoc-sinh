@@ -6,6 +6,7 @@
 // Từ v2, tệp bài nộp trong uploads/ được kèm theo: mỗi tệp một dòng "-- TEP <tên> <base64>".
 // Bản v1 (cấu trúc dữ liệu cũ, không kèm tệp) không còn phục hồi được.
 
+// Thư mục chứa bản sao lưu, thư mục tệp tải lên, dòng nhận dạng tệp sao lưu và mẫu tên tệp tải lên hợp lệ
 const BACKUP_DIR = APP_ROOT . '/backups';
 const UPLOAD_DIR = APP_ROOT . '/uploads';
 const BACKUP_MAGIC = '-- SONGKA-EDU-BACKUP v2';
@@ -20,21 +21,46 @@ function backup_name_ok(string $name): bool
 /** Tạo bản sao lưu, trả về tên tệp. */
 function backup_create(string $suffix = ''): string
 {
-    set_time_limit(300);
     if (!is_dir(BACKUP_DIR)) mkdir(BACKUP_DIR, 0775, true);
     $name = 'songka_' . date('Ymd_His') . ($suffix ? "_$suffix" : '') . '.sql';
-    $fh = fopen(BACKUP_DIR . '/' . $name, 'wb');
+    backup_write(BACKUP_DIR . '/' . $name);
+    return $name;
+}
+
+/**
+ * Đóng gói dữ liệu kèm dự án (database/du_lieu.sql) để nén dự án mang sang máy khác:
+ * máy mới chưa có CSDL sẽ tự nạp tệp này ở lần mở trang đầu tiên (xem includes/db.php).
+ * Ghi ra tệp tạm rồi đổi tên để không bao giờ để lại tệp dở dang. Trả về dung lượng (byte).
+ */
+function snapshot_write(): int
+{
+    $tmp = SNAPSHOT_FILE . '.tmp';
+    backup_write($tmp);
+    if (is_file(SNAPSHOT_FILE)) unlink(SNAPSHOT_FILE);
+    rename($tmp, SNAPSHOT_FILE);
+    return (int)filesize(SNAPSHOT_FILE);
+}
+
+/** Ghi toàn bộ CSDL (+ tệp trong uploads/) ra $path theo định dạng sao lưu. */
+function backup_write(string $path): void
+{
+    set_time_limit(300);
+    $fh = fopen($path, 'wb');
     $pdo = db();
     $w = fn(string $line) => fwrite($fh, $line . "\n");
 
+    // Phần đầu tệp: dòng nhận dạng, thời điểm tạo, tắt kiểm tra khóa ngoại khi nạp lại
     $w(BACKUP_MAGIC);
     $w('-- Cơ sở dữ liệu: ' . DB_NAME . ' · tạo lúc ' . date('Y-m-d H:i:s'));
     $w('SET NAMES utf8mb4;');
     $w('SET FOREIGN_KEY_CHECKS = 0;');
 
+    // Mỗi bảng: câu lệnh tạo bảng (gộp thành một dòng) rồi dữ liệu
     $tables = $pdo->query("SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = 'BASE TABLE' ORDER BY TABLE_NAME")->fetchAll(PDO::FETCH_COLUMN);
     foreach ($tables as $t) {
         $create = $pdo->query("SHOW CREATE TABLE `$t`")->fetch(PDO::FETCH_NUM)[1];
+        // Đối chiếu riêng của MariaDB mới (uca1400) không có ở bản XAMPP cũ -> dùng đối chiếu chung
+        $create = preg_replace('/utf8mb4_uca1400_[a-z_]+/', 'utf8mb4_unicode_ci', $create);
         $w("DROP TABLE IF EXISTS `$t`;");
         $w(preg_replace('/\s*\R\s*/', ' ', $create) . ';');
 
@@ -44,6 +70,7 @@ function backup_create(string $suffix = ''): string
             if (!preg_match('/GENERATED|VIRTUAL|PERSISTENT|STORED/i', $c['Extra'])) $cols[] = $c['Field'];
         }
         $colList = '`' . implode('`,`', $cols) . '`';
+        // Dữ liệu ghi thành các câu INSERT, mỗi câu tối đa 200 dòng
         $st = $pdo->query("SELECT $colList FROM `$t`");
         $batch = [];
         while ($row = $st->fetch(PDO::FETCH_NUM)) {
@@ -60,7 +87,6 @@ function backup_create(string $suffix = ''): string
     }
     $w('-- HET');
     fclose($fh);
-    return $name;
 }
 
 /** Kiểm tra tệp có đúng định dạng sao lưu của hệ thống. Trả về thông báo lỗi hoặc null. */
@@ -68,6 +94,7 @@ function backup_validate(string $path): ?string
 {
     $fh = @fopen($path, 'rb');
     if (!$fh) return 'Không đọc được tệp.';
+    // Đọc dòng đầu (dấu nhận dạng) và đoạn cuối (phải có -- HET, tức tệp không bị cắt)
     $first = rtrim((string)fgets($fh), "\r\n");
     fseek($fh, max(0, filesize($path) - 64));
     $tail = stream_get_contents($fh);

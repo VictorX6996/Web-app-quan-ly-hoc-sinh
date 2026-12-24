@@ -226,9 +226,11 @@ CREATE TABLE dot_kiem_tra (
   ngay          DATE NULL,
   trang_thai    ENUM('nhap','cong_bo') NOT NULL DEFAULT 'nhap',
   cong_bo_luc   DATETIME NULL,
+  cong_bo_boi   INT UNSIGNED NULL,                         -- tài khoản giáo viên đã bấm công bố
   created_by    INT UNSIGNED NULL,
   created_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (lop_hoc_id) REFERENCES lop_hoc(id),
+  FOREIGN KEY (cong_bo_boi) REFERENCES tai_khoan(id) ON DELETE SET NULL,
   FOREIGN KEY (created_by) REFERENCES tai_khoan(id) ON DELETE SET NULL,
   UNIQUE KEY uq_dot (lop_hoc_id, ten)
 ) ENGINE=InnoDB;
@@ -241,8 +243,9 @@ CREATE TABLE ket_qua (
   noi             DECIMAL(2,1) NULL,
   doc             DECIMAL(2,1) NULL,
   viet            DECIMAL(2,1) NULL,
-  -- trung bình tính từ điểm gốc; NULL khi còn thiếu kỹ năng (bản nháp)
-  trung_binh      DECIMAL(3,2) AS ((nghe + noi + doc + viet) / 4) PERSISTENT,
+  -- band tổng theo quy tắc IELTS: trung bình 4 kỹ năng làm tròn tới 0.5 (.25 lên .5, .75 lên số nguyên);
+  -- NULL khi còn thiếu kỹ năng (bản nháp)
+  trung_binh      DECIMAL(3,2) AS (FLOOR((nghe + noi + doc + viet) / 2 + 0.5) / 2) PERSISTENT,
   nhan_xet        VARCHAR(500) NULL,
   nguoi_nhap_id   INT UNSIGNED NULL,
   updated_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,

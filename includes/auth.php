@@ -4,13 +4,13 @@
 // Mỗi yêu cầu đều đọc lại tài khoản từ CSDL: nếu quản trị viên khóa tài khoản
 // hoặc đặt lại mật khẩu (tăng phien_ban_quyen), phiên cũ bị đăng xuất ngay ở yêu cầu kế tiếp.
 
+// Trang chủ của từng vai trò sau khi đăng nhập
 const ROLE_HOME = [
     'admin'    => 'admin/index.php',
     'giaovien' => 'giaovien/index.php',
     'hocsinh'  => 'hocsinh/index.php',
 ];
 
-/** Tài khoản đang đăng nhập (đã kiểm tra lại với CSDL), hoặc null. */
 /**
  * Hồ sơ gắn với tài khoản đã dừng hoạt động: giáo viên "Nghỉ việc", học sinh "Ngừng học" không được đăng nhập
  * (giáo viên tạm nghỉ, học sinh bảo lưu vẫn vào xem được). Trả về thông báo, hoặc null nếu được phép.
@@ -28,17 +28,21 @@ function profile_block(array $acc): ?string
     return null;
 }
 
+/** Tài khoản đang đăng nhập (đã kiểm tra lại với CSDL), hoặc null. */
 function current_user(): ?array
 {
+    // Lưu kết quả để mỗi yêu cầu chỉ truy vấn tài khoản một lần
     static $user = false;
     if ($user !== false) return $user;
 
+    // Chưa đăng nhập thì không có tài khoản
     $uid = $_SESSION['uid'] ?? null;
     if (!$uid) return $user = null;
 
     $row = q_one('SELECT id, ten_dang_nhap, ho_ten, vai_tro, hoc_sinh_id, giao_vien_id, trang_thai, phien_ban_quyen, phai_doi_mk
                   FROM tai_khoan WHERE id = ?', [$uid]);
 
+    // Phiên hợp lệ khi: tài khoản còn hoạt động, đúng vai trò, quyền chưa đổi và chưa quá thời gian chờ
     $idle = time() - (int)($_SESSION['last_activity'] ?? 0);
     $valid = $row
         && $row['trang_thai'] === 'hoat_dong'
@@ -47,6 +51,7 @@ function current_user(): ?array
         && $idle <= SESSION_IDLE_MIN * 60;
     $blocked = $valid ? profile_block($row) : null;
 
+    // Phiên không còn hợp lệ: đăng xuất và báo lý do
     if (!$valid || $blocked) {
         $reason = $blocked ?? (!$row || $row['trang_thai'] !== 'hoat_dong' ? 'Tài khoản đã bị khóa hoặc không còn tồn tại.'
             : ($idle > SESSION_IDLE_MIN * 60 ? 'Phiên làm việc đã hết hạn, vui lòng đăng nhập lại.'
@@ -56,6 +61,7 @@ function current_user(): ?array
         return $user = null;
     }
 
+    // Ghi nhận lần thao tác mới nhất để tính thời gian chờ
     $_SESSION['last_activity'] = time();
     return $user = $row;
 }
@@ -65,12 +71,14 @@ function current_user(): ?array
  */
 function attempt_login(string $username, string $password): array
 {
+    // Kiểm tra đã nhập đủ tên đăng nhập và mật khẩu
     $generic = 'Tên đăng nhập hoặc mật khẩu không đúng.';
     $username = trim($username);
     if ($username === '' || $password === '') {
         return [null, 'Vui lòng nhập tên đăng nhập và mật khẩu.'];
     }
 
+    // Tìm tài khoản theo tên đăng nhập
     $acc = q_one('SELECT * FROM tai_khoan WHERE ten_dang_nhap = ?', [$username]);
 
     if (!$acc) {
@@ -80,11 +88,13 @@ function attempt_login(string $username, string $password): array
         return [null, $generic];
     }
 
+    // Tài khoản đang bị tạm khóa do sai mật khẩu nhiều lần
     if ($acc['tam_khoa_den'] && strtotime($acc['tam_khoa_den']) > time()) {
         $min = (int)ceil((strtotime($acc['tam_khoa_den']) - time()) / 60);
         return [null, "Đăng nhập sai quá nhiều lần. Vui lòng thử lại sau $min phút."];
     }
 
+    // Sai mật khẩu: tăng số lần sai, đủ số lần thì tạm khóa
     if (!password_verify($password, $acc['mat_khau'])) {
         $fails = (int)$acc['so_lan_sai'] + 1;
         if ($fails >= LOGIN_MAX_FAILS) {
@@ -113,6 +123,7 @@ function attempt_login(string $username, string $password): array
         return [null, $msg];
     }
 
+    // Đăng nhập thành công: cập nhật lại hash nếu thuật toán đổi, xóa đếm sai, ghi thời điểm đăng nhập
     if (password_needs_rehash($acc['mat_khau'], PASSWORD_DEFAULT)) {
         q('UPDATE tai_khoan SET mat_khau = ? WHERE id = ?', [password_hash($password, PASSWORD_DEFAULT), $acc['id']]);
     }
@@ -121,6 +132,7 @@ function attempt_login(string $username, string $password): array
     return [$acc, null];
 }
 
+// Lưu tài khoản vào phiên sau khi đăng nhập thành công (kèm mã CSRF mới)
 function login_user(array $acc): void
 {
     session_regenerate_id(true);              // chống cố định phiên
@@ -134,12 +146,14 @@ function login_user(array $acc): void
     write_log('Đăng nhập', $acc['ten_dang_nhap'], null, $acc);
 }
 
+// Xóa dữ liệu phiên và cấp ID phiên mới
 function end_session(): void
 {
     $_SESSION = [];
     session_regenerate_id(true);
 }
 
+// Đăng xuất: ghi nhật ký rồi xóa phiên
 function logout_user(): void
 {
     $u = current_user();

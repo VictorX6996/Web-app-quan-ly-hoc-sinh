@@ -2,15 +2,19 @@
 // Tải tệp bài nộp. Chỉ học sinh đã nộp và giáo viên phụ trách lớp được tải.
 // Mặc định tải về; ?xem=1 với tệp PDF thì mở ngay trên trình duyệt.
 require __DIR__ . '/includes/bootstrap.php';
+// Phải đăng nhập
 $u = require_login();
 
+// Bài nộp kèm giáo viên phụ trách lớp
 $id = get_int('id');
 $n = $id ? q_one('SELECT n.*, l.giao_vien_id FROM bai_nop n JOIN bai_tap bt ON bt.id = n.bai_tap_id JOIN lop_hoc l ON l.id = bt.lop_hoc_id WHERE n.id = ?', [$id]) : null;
 
+// Học sinh nộp bài hoặc giáo viên phụ trách lớp mới được tải
 $allowed = $n && (
     ($u['vai_tro'] === 'hocsinh' && (int)$n['hoc_sinh_id'] === (int)$u['hoc_sinh_id']) ||
     ($u['vai_tro'] === 'giaovien' && (int)$n['giao_vien_id'] === (int)$u['giao_vien_id'])
 );
+// Đường dẫn tệp; không có quyền hoặc không có tệp thì báo 404
 $path = $n ? APP_ROOT . '/uploads/' . basename($n['tep_luu']) : '';
 
 if (!$allowed || !is_file($path)) {
@@ -18,6 +22,7 @@ if (!$allowed || !is_file($path)) {
     exit('Không tìm thấy tệp hoặc bạn không có quyền tải.');
 }
 
+// Gửi tệp: mặc định tải về, ?xem=1 với PDF thì mở trên trình duyệt
 $name = preg_replace('/[\r\n"]/', '', $n['ten_tep_goc']);
 $inline = get_int('xem') && strtolower(pathinfo($path, PATHINFO_EXTENSION)) === 'pdf';
 header('Content-Type: ' . ($inline ? 'application/pdf' : 'application/octet-stream'));

@@ -10,13 +10,15 @@ const LECTURE_TYPES = [
     'pptx' => ['application/vnd.openxmlformats-officedocument.presentationml.presentation', 'application/zip'],
     'ppt'  => ['application/vnd.ms-powerpoint', 'application/CDFV2', 'application/x-ole-storage', 'application/vnd.ms-office'],
 ];
+// Dung lượng tối đa của tệp bài giảng: 20 MB
 const LECTURE_MAX = 20 * 1024 * 1024;
 
 /** Gói Office mới (docx, pptx) là tệp zip có phần nội dung chính tương ứng. */
 function office_package_ok(string $path, string $ext): bool
 {
-    $part = ['docx' => 'word/document.xml', 'pptx' => 'ppt/presentation.xml'][$ext] ?? null;
+    $part = ['docx' => 'word/document.xml', 'pptx' => 'ppt/presentation.xml', 'xlsx' => 'xl/workbook.xml'][$ext] ?? null;
     if ($part === null) return true;
+    // Tệp zip bắt đầu bằng "PK\x03\x04" và phải chứa tên phần nội dung chính
     $data = file_get_contents($path);
     return $data !== false && str_starts_with($data, "PK\x03\x04") && str_contains($data, $part);
 }
@@ -29,12 +31,14 @@ function check_upload(?array $f, array $types, int $max): array
 {
     $mb = round($max / 1048576);
     $list = strtoupper(implode(', ', array_keys($types)));
+    // Lần lượt kiểm tra: đã chọn tệp, dung lượng, tải lên thành công, đúng phần mở rộng, không rỗng
     if (!$f || ($f['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) return ['Chọn tệp cần tải lên.', ''];
     if (in_array($f['error'], [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true) || $f['size'] > $max) return ["Tệp vượt quá $mb MB.", ''];
     if ($f['error'] !== UPLOAD_ERR_OK || !is_uploaded_file($f['tmp_name'])) return ['Tải tệp lên không thành công, vui lòng thử lại.', ''];
     $ext = strtolower(pathinfo($f['name'], PATHINFO_EXTENSION));
     if (!isset($types[$ext])) return ["Chỉ nhận tệp $list.", $ext];
     if ($f['size'] === 0) return ['Tệp rỗng.', $ext];
+    // Đọc kiểu thật của nội dung tệp, chặn tệp đổi đuôi giả mạo
     $mime = (new finfo(FILEINFO_MIME_TYPE))->file($f['tmp_name']);
     if (!in_array($mime, $types[$ext], true) || !office_package_ok($f['tmp_name'], $ext)) return ['Nội dung tệp không khớp định dạng .' . $ext . '.', $ext];
     return [null, $ext];
@@ -43,6 +47,7 @@ function check_upload(?array $f, array $types, int $max): array
 /** Lưu tệp đã kiểm tra vào uploads/; trả về [tên lưu, tên gốc đã làm sạch] hoặc null nếu không ghi được. */
 function store_upload(array $f, string $ext): ?array
 {
+    // Tên lưu ngẫu nhiên (không đoán được); tên gốc bỏ ký tự điều khiển và dấu gạch thư mục
     $stored = bin2hex(random_bytes(16)) . '.' . $ext;
     $orig = mb_substr(preg_replace('/[\x00-\x1F\/\\\\]/u', '_', basename($f['name'])), 0, 200);
     return move_uploaded_file($f['tmp_name'], APP_ROOT . '/uploads/' . $stored) ? [$stored, $orig] : null;
@@ -77,7 +82,7 @@ function file_row(string $titleHtml, string $viewHref, ?string $dlHref, string $
 function lecture_row(array $g, ?string $metaHtml = null): string
 {
     $file = !empty($g['tep_luu']);
-    $meta = $metaHtml ?? ($file ? e($g['ten_tep_goc'] . ' · ' . file_size_text((int)$g['kich_thuoc'])) : 'Liên kết ngoài');
+    $meta = $metaHtml ?? ($file ? e($g['ten_tep_goc'] . ' · ' . file_size_text((int)$g['kich_thuoc'])) : '');
     return file_row(e($g['tieu_de']), lecture_href($g), $file ? url('taibaigiang.php?id=' . $g['id'] . '&tai=1') : null, $meta, $file ? $g['ten_tep_goc'] : '');
 }
 

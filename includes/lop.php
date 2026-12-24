@@ -149,12 +149,14 @@ function conflict_msg(string $who, array $c): string
  */
 function enroll(int $hsId, int $lopId, string $date, int $by, ?int $fromDk = null, ?int $ignoreLopId = null): int
 {
+    // Khóa dòng lớp (tránh hai người cùng xếp vượt sĩ số), lấy lớp và học sinh
     $lop = q_one('SELECT * FROM lop_hoc WHERE id = ? FOR UPDATE', [$lopId]);
     if (!$lop) throw new DomainException('Không tìm thấy lớp.');
     $hs = q_one('SELECT ma, ho_ten, trang_thai FROM hoc_sinh WHERE id = ?', [$hsId]);
     if (!$hs) throw new DomainException('Không tìm thấy học sinh.');
     $who = "{$hs['ma']} – {$hs['ho_ten']}";
 
+    // Lớp phải còn mở và không bị trễ khai giảng
     if (!in_array($lop['trang_thai'], ['cho_lich', 'dang_hoc'], true)) {
         throw new DomainException("Lớp {$lop['ma']} đang ở trạng thái \"" . label('lop', $lop['trang_thai']) . '", không tiếp nhận học sinh.');
     }
@@ -165,6 +167,7 @@ function enroll(int $hsId, int $lopId, string $date, int $by, ?int $fromDk = nul
     if (!in_array($hs['trang_thai'], ['dang_hoc', 'bao_luu'], true)) {
         throw new DomainException("$who đang ở trạng thái \"" . label('hs', $hs['trang_thai']) . '". Cập nhật hồ sơ trước khi xếp lớp.');
     }
+    // Kiểm tra ngày hiệu lực
     if (!valid_date($date)) throw new DomainException('Ngày hiệu lực không hợp lệ.');
     // Không ghi lùi: đổi danh sách lớp ở quá khứ sẽ làm sai các buổi đã điểm danh
     if ($date < date('Y-m-d')) throw new DomainException('Ngày hiệu lực không được ở quá khứ (sớm nhất là hôm nay).');
@@ -173,6 +176,7 @@ function enroll(int $hsId, int $lopId, string $date, int $by, ?int $fromDk = nul
     if ($lop['ngay_ket_thuc'] && $date > $lop['ngay_ket_thuc']) {
         throw new DomainException("Ngày hiệu lực sau ngày kết thúc của lớp {$lop['ma']} (" . fmt_date($lop['ngay_ket_thuc']) . ').');
     }
+    // Học sinh chưa có trong lớp này
     if (q_val("SELECT 1 FROM dang_ky WHERE hoc_sinh_id = ? AND lop_hoc_id = ? AND trang_thai = 'hieu_luc'", [$hsId, $lopId])) {
         throw new DomainException("$who đã có trong lớp {$lop['ma']}.");
     }
@@ -182,6 +186,7 @@ function enroll(int $hsId, int $lopId, string $date, int $by, ?int $fromDk = nul
         throw new DomainException("$who đang học lớp {$cur['ma']} – {$cur['ten']} (khóa {$cur['ten_khoa']}). Mỗi học sinh chỉ học một khóa tại một thời điểm: "
             . 'hãy dùng Chuyển lớp, hoặc kết thúc lớp hiện tại trước.');
     }
+    // Lớp còn chỗ
     $size = class_size($lopId);
     if ($size >= (int)$lop['si_so_toi_da']) {
         throw new DomainException("Lớp {$lop['ma']} đã đủ sĩ số ($size/{$lop['si_so_toi_da']}). Hãy chọn lớp khác.");
@@ -204,10 +209,12 @@ function enroll(int $hsId, int $lopId, string $date, int $by, ?int $fromDk = nul
     if ($fromDk !== null && $oldKhoa !== (int)$lop['khoa_hoc_id'] && $held > 0) {
         throw new DomainException("Lớp {$lop['ma']} thuộc khóa học khác và đã học $held/$soBuoi buổi. Chỉ chuyển sang khóa khác vào lớp chưa bắt đầu học.");
     }
+    // Lịch lớp mới không trùng lịch học khác của học sinh
     if ($c = student_conflicts($hsId, $lopId, $ignoreLopId)) {
         throw new DomainException(conflict_msg($who, $c[0]));
     }
 
+    // Đủ điều kiện: tạo đăng ký, đưa học sinh bảo lưu về "Đang học", cập nhật trạng thái lớp
     q('INSERT INTO dang_ky (hoc_sinh_id, lop_hoc_id, ngay_hieu_luc, chuyen_tu_id, created_by) VALUES (?,?,?,?,?)',
         [$hsId, $lopId, $date, $fromDk, $by]);
     $id = (int)db()->lastInsertId();
@@ -364,6 +371,7 @@ function my_class_options(int $gvId): array
         [$gvId]), 't', 'id');
 }
 
+// Buổi học khác (chưa hủy) đang dùng phòng $phongId trùng khung giờ $s–$e ngày $ngay, null nếu phòng trống
 function room_busy(int $phongId, string $ngay, string $s, string $e, ?int $except = null): ?array
 {
     return q_one("SELECT b.ngay, b.gio_bat_dau, b.gio_ket_thuc, l.ma, l.ten FROM buoi_hoc b JOIN lop_hoc l ON l.id = b.lop_hoc_id
@@ -371,6 +379,7 @@ function room_busy(int $phongId, string $ngay, string $s, string $e, ?int $excep
                         AND b.trang_thai <> 'da_huy' AND b.id <> ? LIMIT 1", [$phongId, $ngay, $e, $s, $except ?? 0]);
 }
 
+// Buổi khác của cùng lớp trùng khung giờ trong ngày, null nếu không trùng
 function class_busy(int $lopId, string $ngay, string $s, string $e, ?int $except = null): ?array
 {
     return q_one("SELECT ngay, gio_bat_dau, gio_ket_thuc FROM buoi_hoc
@@ -470,12 +479,29 @@ function room_options(): array
     return array_column(q_all("SELECT id, CONCAT(ten, ' (', suc_chua, ' chỗ)') t FROM phong_hoc ORDER BY ten"), 't', 'id');
 }
 
+/**
+ * Điều kiện SQL trên bài tập bt: học sinh $hs phải làm bài này khi có trong lớp vào ngày hạn nộp
+ * (vào lớp sau hạn hoặc rời lớp trước hạn thì không), hoặc đã nộp bài. Dùng chung cho trang học sinh,
+ * trang quá trình học của giáo viên và tệp xuất Excel để mọi nơi tính "thiếu bài" giống nhau.
+ */
+function homework_due_sql(int $hs, string $bt = 'bt'): string
+{
+    return "(EXISTS (SELECT 1 FROM dang_ky dq WHERE dq.lop_hoc_id = $bt.lop_hoc_id AND dq.hoc_sinh_id = $hs
+                     AND dq.ngay_hieu_luc <= DATE($bt.han_nop) AND (dq.ngay_ket_thuc IS NULL OR dq.ngay_ket_thuc > DATE($bt.han_nop)))
+             OR EXISTS (SELECT 1 FROM bai_nop nq WHERE nq.bai_tap_id = $bt.id AND nq.hoc_sinh_id = $hs))";
+}
+
+/** SQL danh sách đăng ký thuộc lớp tại một ngày; tham số: [lớp, ngày, ngày]. */
+function roster_sql(): string
+{
+    return "SELECT d.id dk_id, h.id hs_id, h.ma, h.ho_ten FROM dang_ky d JOIN hoc_sinh h ON h.id = d.hoc_sinh_id
+            WHERE d.lop_hoc_id = ? AND d.ngay_hieu_luc <= ? AND (d.ngay_ket_thuc IS NULL OR d.ngay_ket_thuc > ?)";
+}
+
 /** Danh sách đăng ký thuộc lớp tại một ngày (điểm danh theo đăng ký có hiệu lực ngày đó). */
 function roster_on(int $lopId, string $ngay): array
 {
-    return q_all("SELECT d.id dk_id, h.id hs_id, h.ma, h.ho_ten FROM dang_ky d JOIN hoc_sinh h ON h.id = d.hoc_sinh_id
-                  WHERE d.lop_hoc_id = ? AND d.ngay_hieu_luc <= ? AND (d.ngay_ket_thuc IS NULL OR d.ngay_ket_thuc > ?)
-                  ORDER BY h.ho_ten", [$lopId, $ngay, $ngay]);
+    return q_all(roster_sql() . ' ORDER BY h.ho_ten', [$lopId, $ngay, $ngay]);
 }
 
 /* =====================================================================
@@ -501,6 +527,7 @@ function student_sessions(int $hsId, string $from, string $to, bool $withCancell
 /** Lỗi trùng lịch khi đổi lịch cả lớp; mang theo danh sách thông báo. */
 class ScheduleConflict extends DomainException
 {
+    // Giữ danh sách lỗi; thông báo chung là các lỗi nối lại
     public function __construct(public array $errors)
     {
         parent::__construct(implode(' ', $errors));
@@ -518,6 +545,7 @@ class ScheduleConflict extends DomainException
  */
 function reschedule_class(array $lop, int $phongId, int $ca, array $thu, string $from, int $by): array
 {
+    // Kiểm tra đầu vào: giáo viên, ca, thứ, ngày áp dụng, phòng đủ chỗ
     $gv = (int)$lop['giao_vien_id'];
     if (!$gv) throw new DomainException('Lớp chưa có giáo viên phụ trách.');
     if (!isset(CA_HOC[$ca])) throw new DomainException('Chọn ca học.');
@@ -545,12 +573,14 @@ function reschedule_class(array $lop, int $phongId, int $ca, array $thu, string 
         q("UPDATE buoi_hoc SET trang_thai = 'da_huy', ly_do_doi = 'Đổi lịch lớp' WHERE id IN ($in)");
     }
 
+    // Số buổi còn phải xếp = số buổi của khóa − số buổi giữ lại; tính các ngày học mới
     $kept = (int)q_val("SELECT COUNT(*) FROM buoi_hoc WHERE lop_hoc_id = ? AND trang_thai <> 'da_huy'", [$lop['id']]);
     $need = max(0, $soBuoi - $kept);
     $dates = $need ? plan_dates($from, $thu, $need) : [];
     if (count($dates) < $need) throw new DomainException("Không xếp đủ $need buổi trong 2 năm với các thứ đã chọn.");
 
     [$s, $e] = CA_HOC[$ca];
+    // Thử từng ngày mới: trùng phòng / giáo viên / học sinh thì báo lỗi kèm gợi ý phòng và giáo viên còn trống
     $probe = ['id' => (int)$lop['id'], 'si_so_toi_da' => (int)$room['suc_chua'], 'ngay_bat_dau' => null, 'ngay_ket_thuc' => null];
     $clash = [];
     foreach ($dates as $d) {
@@ -570,6 +600,7 @@ function reschedule_class(array $lop, int $phongId, int $ca, array $thu, string 
         q('INSERT INTO buoi_hoc (lop_hoc_id, giao_vien_id, phong_hoc_id, ngay, gio_bat_dau, gio_ket_thuc, created_by) VALUES (?,?,?,?,?,?,?)',
             [$lop['id'], $gv, $phongId, $d, $s, $e, $by]);
     }
+    // Đã tạo các buổi mới: cập nhật lịch cố định và ngày khai giảng / kết thúc của lớp
     $range = q_one("SELECT MIN(ngay) dau, MAX(ngay) cuoi FROM buoi_hoc WHERE lop_hoc_id = ? AND trang_thai <> 'da_huy'", [$lop['id']]);
     q('UPDATE lop_hoc SET phong_hoc_id = ?, ca_hoc = ?, thu_hoc = ?, si_so_toi_da = ?, ngay_ket_thuc = ?,
                           ngay_bat_dau = IF(trang_thai = \'cho_lich\', ?, ngay_bat_dau) WHERE id = ?',

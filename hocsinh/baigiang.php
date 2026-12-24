@@ -1,6 +1,7 @@
 <?php
 // Bài giảng của các buổi học sinh đã học (kể cả lớp đã học trước đây). Bài tập ở trang riêng hocsinh/baitap.php.
 require dirname(__DIR__) . '/includes/bootstrap.php';
+// Chỉ học sinh được vào; $hs là mã hồ sơ học sinh đang đăng nhập
 $u = require_role('hocsinh');
 $hs = (int)$u['hoc_sinh_id'];
 
@@ -11,12 +12,13 @@ $lectures = q_all("SELECT g.id, g.tieu_de, g.duong_dan, g.tep_luu, g.ten_tep_goc
                                   AND d.ngay_hieu_luc <= b.ngay AND (d.ngay_ket_thuc IS NULL OR d.ngay_ket_thuc > b.ngay)
                    ORDER BY b.ngay DESC, g.id DESC LIMIT 40", [$hs]);
 
+// Hiển thị bảng bài giảng: ngày, lớp, tệp / đường dẫn kèm ghi chú và dung lượng
 render_header('Bài giảng', 'hocsinh/baigiang.php');
-echo page_head('Bài giảng', 'Tài liệu các buổi học bạn đã tham gia.');
+echo page_head('Bài giảng');
 
 echo panel('Bài giảng đã học', table(['Buổi', 'Bài giảng'], array_map(fn($g) => [
     e(date('d/m', strtotime($g['ngay']))) . ' <span class="note">' . e($g['ma_lop']) . '</span>',
     '<div class="td-wrap">' . lecture_row($g, implode(' · ', array_map('e', array_filter([$g['mo_ta'],
-        $g['tep_luu'] ? strtoupper(pathinfo($g['ten_tep_goc'], PATHINFO_EXTENSION)) . ' ' . file_size_text((int)$g['kich_thuoc']) : 'Liên kết ngoài'])))) . '</div>',
+        $g['tep_luu'] ? strtoupper(pathinfo($g['ten_tep_goc'], PATHINFO_EXTENSION)) . ' ' . file_size_text((int)$g['kich_thuoc']) : null])))) . '</div>',
 ], $lectures), 'Chưa có bài giảng nào.'));
 render_footer();

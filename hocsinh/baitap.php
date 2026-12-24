@@ -4,9 +4,11 @@
 // khung "Bài tập của bạn" để nộp (PDF, DOC, DOCX, tối đa 5 MB), nộp lại / hủy nộp trước hạn khi chưa chấm, xem điểm và nhận xét.
 // Xem được bài tập của mọi lớp đã / đang học; chỉ nộp cho lớp đang học tại thời điểm nộp.
 require dirname(__DIR__) . '/includes/bootstrap.php';
+// Chỉ học sinh được vào
 $u = require_role('hocsinh');
 $hs = (int)$u['hoc_sinh_id'];
 
+// Dung lượng tối đa của tệp bài làm (5 MB)
 const MAX_UPLOAD = 5 * 1024 * 1024;
 const ALLOWED = [   // phần mở rộng => kiểu MIME chấp nhận (kiểm tra nội dung tệp bằng finfo)
     'pdf'  => ['application/pdf'],
@@ -28,8 +30,9 @@ function load_assignment(?int $id, int $hs): ?array
                                EXISTS (SELECT 1 FROM dang_ky d WHERE d.lop_hoc_id = bt.lop_hoc_id AND d.hoc_sinh_id = ?
                                        AND d.ngay_hieu_luc <= CURDATE() AND (d.ngay_ket_thuc IS NULL OR d.ngay_ket_thuc > CURDATE())) dang_hoc
                         FROM bai_tap bt JOIN lop_hoc l ON l.id = bt.lop_hoc_id JOIN giao_vien g ON g.id = bt.giao_vien_id
-                        WHERE bt.id = ? AND EXISTS (SELECT 1 FROM dang_ky d WHERE d.lop_hoc_id = bt.lop_hoc_id AND d.hoc_sinh_id = ?
-                                                    AND d.ngay_hieu_luc <= CURDATE())", [$hs, $id, $hs]) : null;
+                        WHERE bt.id = ? AND " . homework_due_sql($hs) . "
+                          AND EXISTS (SELECT 1 FROM dang_ky d WHERE d.lop_hoc_id = bt.lop_hoc_id AND d.hoc_sinh_id = ? AND d.ngay_hieu_luc <= CURDATE())",
+        [$hs, $id, $hs]) : null;
 }
 
 /* ---------- Không có id: danh sách bài tập ---------- */
@@ -40,16 +43,19 @@ if (!is_post() && get_int('id') === null) {
                           FROM bai_tap bt JOIN lop_hoc l ON l.id = bt.lop_hoc_id
                           LEFT JOIN bai_nop n ON n.bai_tap_id = bt.id AND n.hoc_sinh_id = ?
                           WHERE EXISTS (SELECT 1 FROM dang_ky d WHERE d.lop_hoc_id = bt.lop_hoc_id AND d.hoc_sinh_id = ? AND d.ngay_hieu_luc <= CURDATE())
+                            AND " . homework_due_sql($hs) . "
                           ORDER BY bt.han_nop < NOW(), bt.han_nop", [$hs, $hs, $hs]);
+    // Liên kết mở chi tiết bài tập; bài cần nộp = lớp đang học, chưa nộp, còn hạn
     $link = fn($a) => '<a class="bt-link" href="' . e(url('hocsinh/baitap.php?id=' . $a['id'])) . '"><b>' . e($a['tieu_de']) . '</b></a>';
     $todo = array_values(array_filter($assignments, fn($a) => $a['dang_hoc'] && !$a['nop_id'] && strtotime($a['han_nop']) >= time()));
 
+    // Hiển thị danh sách: bài tập cần nộp và bảng mọi bài tập kèm trạng thái
     render_header('Bài tập', 'hocsinh/baitap.php');
-    echo page_head('Bài tập', 'Bấm vào bài tập để xem đề, nộp bài và xem điểm.');
+    echo page_head('Bài tập');
     echo panel('Bài tập cần nộp', $todo
         ? '<ul class="plain">' . implode('', array_map(fn($a) => '<li>' . $link($a) . ' <span class="note">· ' . e($a['ma_lop'])
-            . ' · hạn ' . e(fmt_date($a['han_nop'], 'H:i d/m')) . '</span></li>', $todo)) . '</ul>'
-        : '<p class="empty">Bạn đã nộp đủ bài tập.</p>');
+            . ' · hạn ' . e(fmt_date($a['han_nop'], 'd/m H:i')) . '</span></li>', $todo)) . '</ul>'
+        : '<p class="empty">Không có bài tập sắp đến hạn cần nộp.</p>');
     echo panel('Bài tập của tôi', table(['Lớp', 'Bài tập', 'Hạn nộp', 'Bài đã nộp', 'Trạng thái'], array_map(function ($a) use ($link) {
         $past = strtotime($a['han_nop']) < time();
         $status = $a['diem'] !== null ? tag('Đã chấm: ' . number_format((float)$a['diem'], 1), 'g') . ($a['nhan_xet'] ? '<br><span class="note">' . e($a['nhan_xet']) . '</span>' : '')
@@ -66,11 +72,13 @@ if (!is_post() && get_int('id') === null) {
     exit;
 }
 
+// Trang chi tiết: bài tập phải thuộc lớp học sinh đã / đang học
 $bt = load_assignment(get_int('id') ?? post_int('id'), $hs);
 if (!$bt) {
     flash('err', 'Không tìm thấy bài tập của lớp bạn học.');
     redirect('hocsinh/baitap.php');
 }
+// Bài nộp hiện có, đã quá hạn chưa, đã được chấm chưa
 $self = 'hocsinh/baitap.php?id=' . $bt['id'];
 $past = strtotime($bt['han_nop']) < time();
 $sub = q_one('SELECT * FROM bai_nop WHERE bai_tap_id = ? AND hoc_sinh_id = ?', [$bt['id'], $hs]);
@@ -79,6 +87,7 @@ $graded = $sub && $sub['diem'] !== null;
 $canChange = $bt['dang_hoc'] && !$past && !$graded;
 $errors = [];
 
+// Xử lý các thao tác gửi lên
 if (is_post()) {
     csrf_check();
     $action = post_str('action');
@@ -86,6 +95,7 @@ if (is_post()) {
     /* ---------- Nộp / nộp lại ---------- */
     if ($action === 'submit') {
         $f = $_FILES['tep'] ?? null;
+        // Kiểm tra quyền nộp và tệp: còn học lớp, còn hạn, chưa chấm, có tệp, không quá 5 MB
         if (!$bt['dang_hoc']) $errors[] = 'Bạn không còn học lớp này nên không nộp được.';
         elseif ($past) $errors[] = 'Đã quá hạn nộp (' . fmt_date($bt['han_nop'], 'H:i d/m/Y') . ').';
         elseif ($graded) $errors[] = 'Bài đã được chấm điểm, không nộp lại được.';
@@ -93,6 +103,7 @@ if (is_post()) {
         elseif ($f['error'] === UPLOAD_ERR_INI_SIZE || $f['error'] === UPLOAD_ERR_FORM_SIZE || $f['size'] > MAX_UPLOAD) $errors[] = 'Tệp vượt quá 5 MB.';
         elseif ($f['error'] !== UPLOAD_ERR_OK || !is_uploaded_file($f['tmp_name'])) $errors[] = 'Tải tệp lên không thành công, vui lòng thử lại.';
         else {
+            // Kiểm tra đuôi tệp và nội dung thật của tệp (PDF / DOC / DOCX)
             $ext = strtolower(pathinfo($f['name'], PATHINFO_EXTENSION));
             $mime = (new finfo(FILEINFO_MIME_TYPE))->file($f['tmp_name']);
             if (!isset(ALLOWED[$ext])) $errors[] = 'Chỉ nhận tệp PDF, DOC hoặc DOCX.';
@@ -102,6 +113,7 @@ if (is_post()) {
         }
 
         if (!$errors) {
+            // Lưu tệp vào uploads/ với tên ngẫu nhiên, giữ tên gốc để hiển thị
             $stored = bin2hex(random_bytes(16)) . '.' . $ext;        // tên ngẫu nhiên, không dùng tên người dùng đặt
             $orig = mb_substr(preg_replace('/[\x00-\x1F\/\\\\]/u', '_', basename($f['name'])), 0, 200);
             $prev = null;
@@ -127,6 +139,7 @@ if (is_post()) {
                 }
             }
             if (!$errors) {
+                // Nộp thành công: xóa tệp cũ (nếu nộp lại), ghi nhật ký
                 if ($prev) @unlink(APP_ROOT . '/uploads/' . basename($prev['tep_luu']));
                 write_log($prev ? 'Nộp lại bài tập' : 'Nộp bài tập', $bt['ma_lop'], $bt['tieu_de']);
                 flash('ok', ($prev ? 'Đã nộp lại' : 'Đã nộp') . " bài \"{$bt['tieu_de']}\".");
@@ -140,6 +153,7 @@ if (is_post()) {
         $row = null;
         if (!$canChange) flash('err', $graded ? 'Bài đã được chấm, không hủy nộp được.' : 'Đã quá hạn hoặc bạn không còn học lớp này, không hủy nộp được.');
         else {
+            // Xóa bài nộp chưa chấm trong giao dịch, rồi xóa tệp
             $row = tx(function () use ($bt, $hs) {
                 $r = q_one('SELECT id, tep_luu, diem FROM bai_nop WHERE bai_tap_id = ? AND hoc_sinh_id = ? FOR UPDATE', [$bt['id'], $hs]);
                 if (!$r || $r['diem'] !== null) return null;
@@ -161,27 +175,32 @@ if (is_post()) {
 $session = $bt['buoi_hoc_id'] ? q_one('SELECT * FROM buoi_hoc WHERE id = ?', [$bt['buoi_hoc_id']]) : null;
 $docs = $session ? q_all('SELECT id, tieu_de, duong_dan, tep_luu, ten_tep_goc, mo_ta FROM bai_giang WHERE buoi_hoc_id = ? ORDER BY id', [$session['id']]) : [];
 
+// Nhãn trạng thái: đã chấm / nộp muộn / đã nộp / thiếu / đã giao
 if ($graded) $state = ['Đã chấm', 'g'];
 elseif ($sub) $state = strtotime($sub['nop_luc']) > strtotime($bt['han_nop']) ? ['Nộp muộn', 'y'] : ['Đã nộp', 'g'];
 elseif ($past) $state = ['Thiếu', 'r'];
 else $state = ['Đã giao', ''];
+// Chữ trên biểu tượng tệp (đuôi tệp)
 $icon = fn($name) => strtoupper(pathinfo($name, PATHINFO_EXTENSION)) ?: 'TỆP';
 
+// Form chọn tệp và nút nộp
 $uploadForm = fn(string $label) => '<form method="post" enctype="multipart/form-data" novalidate style="display:grid;gap:10px">' . csrf_field()
     . '<input type="hidden" name="action" value="submit"><input type="hidden" name="id" value="' . e($bt['id']) . '">'
     . '<input type="hidden" name="MAX_FILE_SIZE" value="' . MAX_UPLOAD . '">'
     . '<input type="file" name="tep" accept=".pdf,.doc,.docx" required aria-label="Tệp bài làm">'
     . '<button class="btn" type="submit" style="width:100%">' . e($label) . '</button>'
-    . '<small class="note">PDF, DOC hoặc DOCX, tối đa 5 MB.</small></form>';
+    . '</form>';
 
 // Khung "Bài tập của bạn"
 $card = '<div class="bt-card"><div class="bt-card-head"><h3>Bài tập của bạn</h3>'
     . '<span class="bt-state ' . e($state[1]) . '">' . e($state[0]) . '</span></div>'
     . errors_html($errors);
 if ($sub) {
+    // Tệp đã nộp
     $card .= '<div class="bt-file"><span class="bt-file-ic">' . e($icon($sub['ten_tep_goc'])) . '</span>'
         . '<div style="flex:1;min-width:0">' . submission_row((int)$sub['id'], $sub['ten_tep_goc'], (int)$sub['kich_thuoc'], ' · nộp lúc ' . fmt_date($sub['nop_luc'], 'H:i d/m/Y')) . '</div></div>';
 }
+// Đã chấm: hiện điểm; còn được sửa: thay tệp khác / hủy nộp, hoặc form nộp bài
 if ($graded) {
     $card .= '<p class="bt-score">' . e(number_format((float)$sub['diem'], 1)) . '<span>/10</span></p>'
         . '<p class="note" style="text-align:center">Chấm lúc ' . e(fmt_date($sub['cham_luc'], 'H:i d/m/Y')) . '</p>';
@@ -194,18 +213,21 @@ if ($graded) {
         $card .= $uploadForm('Nộp bài');
     }
 }
+// Lý do không nộp được (đã rời lớp / quá hạn)
 if (!$graded) {
     $why = !$bt['dang_hoc'] ? 'Bạn không còn học lớp này nên không nộp bài được.'
-        : ($past ? 'Không thể nộp bài tập sau ngày đến hạn.' : 'Có thể nộp lại hoặc hủy nộp trước hạn, khi bài chưa được chấm.');
-    $card .= '<p class="note" style="text-align:center;font-style:italic;margin:12px 0 0">' . e($why) . '</p>';
+        : ($past ? 'Đã quá hạn nộp.' : '');
+    if ($why !== '') $card .= '<p class="note" style="text-align:center;font-style:italic;margin:12px 0 0">' . e($why) . '</p>';
 }
 $card .= '</div>';
 
+// Khung nhận xét của giáo viên
 $feedback = '<div class="bt-card"><h3 style="margin:0 0 8px">Nhận xét của giáo viên</h3>'
     . ($sub && $sub['nhan_xet'] ? '<p style="margin:0;white-space:pre-line">' . e($sub['nhan_xet']) . '</p><p class="note" style="margin:6px 0 0">' . e($bt['ten_gv']) . '</p>'
         : '<p class="note" style="margin:0">Chưa có nhận xét.</p>')
     . '</div>';
 
+// Hiển thị: đề bài, hạn nộp, buổi học gắn kèm, tài liệu bên trái; khung bài làm và nhận xét bên phải
 render_header($bt['tieu_de'], 'hocsinh/baitap.php');
 echo '<p style="margin:0 0 12px"><a href="' . e(url('hocsinh/baitap.php')) . '">← Bài tập</a></p>';
 echo '<div class="bt-wrap"><div class="bt-main">'

@@ -1,9 +1,11 @@
 <?php
 // Bài giảng (đường dẫn video/tài liệu theo buổi đã học) và bài tập (giao, xem bài nộp, chấm điểm).
 require dirname(__DIR__) . '/includes/bootstrap.php';
+// Chỉ giáo viên được vào; $gv là mã hồ sơ giáo viên đang đăng nhập
 $u = require_role('giaovien');
 $gv = (int)$u['giao_vien_id'];
 
+// Lớp đang phụ trách, lỗi riêng từng form và giá trị mặc định (hạn nộp: 23:59 hôm nay)
 $classes = my_class_options($gv);
 $errors = ['bg' => [], 'bt' => [], 'cham' => []];
 $old = ['buoi' => null, 'tieu_de' => '', 'mo_ta' => '', 'lop' => null, 'bt_tieu_de' => '', 'bt_mo_ta' => '', 'han_nop' => date('Y-m-d\T23:59', strtotime('+7 day')), 'bt_buoi' => null];
@@ -15,12 +17,14 @@ function my_assignment(?int $id, int $gv): ?array
                         WHERE bt.id = ? AND l.giao_vien_id = ?', [$id, $gv]) : null;
 }
 
+// Xử lý các thao tác gửi lên
 if (is_post()) {
     csrf_check();
     $action = post_str('action');
 
     if ($action === 'lecture') {
         $old = array_merge($old, ['buoi' => post_int('buoi'), 'tieu_de' => post_str('tieu_de', 200), 'mo_ta' => post_str('mo_ta', 2000)]);
+        // Gửi bài giảng: buổi phải là buổi giáo viên đã dạy; kiểm tra tệp đính kèm rồi lưu vào uploads/
         $b = $old['buoi'] ? q_one("SELECT b.*, l.ma ma_lop FROM buoi_hoc b JOIN lop_hoc l ON l.id = b.lop_hoc_id
                                     WHERE b.id = ? AND b.giao_vien_id = ? AND TIMESTAMP(b.ngay, b.gio_bat_dau) <= NOW() AND b.trang_thai <> 'da_huy'", [$old['buoi'], $gv]) : null;
         if (!$b) $errors['bg'][] = 'Chọn buổi học bạn đã dạy.';
@@ -34,6 +38,7 @@ if (is_post()) {
         }
         if (!$errors['bg']) {
             try {
+                // Lưu bài giảng; lỗi khi ghi CSDL thì xóa tệp vừa lưu
                 q('INSERT INTO bai_giang (buoi_hoc_id, tieu_de, tep_luu, ten_tep_goc, kich_thuoc, mo_ta, giao_vien_id) VALUES (?,?,?,?,?,?,?)',
                     [$b['id'], $old['tieu_de'], $saved[0], $saved[1], $f['size'], $old['mo_ta'] ?: null, $gv]);
             } catch (Throwable $ex) {
@@ -46,6 +51,7 @@ if (is_post()) {
         }
     }
 
+    // Xóa bài giảng của chính mình cùng tệp đính kèm
     if ($action === 'del_lecture' && ($id = post_int('id'))) {
         $g = q_one('SELECT g.tieu_de, g.tep_luu, l.ma FROM bai_giang g JOIN buoi_hoc b ON b.id = g.buoi_hoc_id JOIN lop_hoc l ON l.id = b.lop_hoc_id
                     WHERE g.id = ? AND g.giao_vien_id = ?', [$id, $gv]);
@@ -56,6 +62,7 @@ if (is_post()) {
         redirect('giaovien/baigiang.php');
     }
 
+    // Giao bài tập: kiểm tra lớp, tiêu đề, hạn nộp (ở tương lai, không sau ngày kết thúc lớp), buổi gắn kèm
     if ($action === 'assign') {
         $old = array_merge($old, ['lop' => post_int('lop'), 'bt_tieu_de' => post_str('bt_tieu_de', 200), 'bt_mo_ta' => post_str('bt_mo_ta', 5000),
                                   'han_nop' => post_str('han_nop', 16), 'bt_buoi' => post_int('bt_buoi')]);
@@ -68,7 +75,8 @@ if (is_post()) {
         elseif ($lop && $lop['ngay_ket_thuc'] && $due->format('Y-m-d') > $lop['ngay_ket_thuc']) {
             $errors['bt'][] = 'Hạn nộp không được sau ngày kết thúc của lớp (' . fmt_date($lop['ngay_ket_thuc']) . ').';
         }
-        if ($lop && $old['bt_buoi'] && !q_val('SELECT 1 FROM buoi_hoc WHERE id = ? AND lop_hoc_id = ?', [$old['bt_buoi'], $lop['id']])) $errors['bt'][] = 'Buổi học không thuộc lớp đã chọn.';
+        if ($lop && $old['bt_buoi'] && !q_val("SELECT 1 FROM buoi_hoc WHERE id = ? AND lop_hoc_id = ? AND trang_thai <> 'da_huy'", [$old['bt_buoi'], $lop['id']])) $errors['bt'][] = 'Buổi học không thuộc lớp đã chọn hoặc đã bị hủy.';
+        // Lưu bài tập rồi mở phần bài nộp của bài vừa giao
         if (!$errors['bt']) {
             q('INSERT INTO bai_tap (lop_hoc_id, buoi_hoc_id, tieu_de, mo_ta, han_nop, giao_vien_id) VALUES (?,?,?,?,?,?)',
                 [$lop['id'], $old['bt_buoi'], $old['bt_tieu_de'], $old['bt_mo_ta'] ?: null, $due->format('Y-m-d H:i:00'), $gv]);
@@ -79,6 +87,7 @@ if (is_post()) {
         }
     }
 
+    // Chấm bài tập: đọc điểm (0–10, nhận dấu phẩy) và nhận xét của từng bài nộp
     if ($action === 'grade' && ($bt = my_assignment(post_int('bt'), $gv))) {
         $in = (array)($_POST['g'] ?? []);
         $subs = q_all('SELECT id FROM bai_nop WHERE bai_tap_id = ?', [$bt['id']]);
@@ -89,6 +98,7 @@ if (is_post()) {
             if ($raw !== '' && (!is_numeric($raw) || (float)$raw < 0 || (float)$raw > 10)) { $errors['cham'][] = 'Điểm bài tập từ 0 đến 10.'; break; }
             $updates[] = [$raw === '' ? null : round((float)$raw, 1), mb_substr(trim((string)($row['nhan_xet'] ?? '')), 0, 500) ?: null, $s['id']];
         }
+        // Lưu toàn bộ điểm trong một giao dịch; ghi thời điểm chấm lần đầu
         if (!$errors['cham']) {
             tx(function () use ($updates) {
                 foreach ($updates as [$d, $nx, $id]) {
@@ -107,12 +117,17 @@ if (is_post()) {
 $sessionOpts = session_week_options("b.giao_vien_id = ? AND TIMESTAMP(b.ngay, b.gio_bat_dau) <= NOW() AND b.trang_thai <> 'da_huy'
                                      AND b.lop_hoc_id IN (SELECT id FROM lop_hoc WHERE trang_thai IN ('cho_lich','dang_hoc'))", [$gv], true);
 
+// 15 bài giảng gửi gần nhất
 $lectures = q_all("SELECT g.*, b.ngay, l.ma ma_lop FROM bai_giang g JOIN buoi_hoc b ON b.id = g.buoi_hoc_id JOIN lop_hoc l ON l.id = b.lop_hoc_id
                    WHERE g.giao_vien_id = ? ORDER BY g.created_at DESC LIMIT 15", [$gv]);
 
+// 30 bài tập gần nhất kèm số bài đã nộp / số học sinh phải làm (có trong lớp vào ngày hạn nộp, hoặc đã nộp);
+// bài đang xem (mặc định bài mới nhất)
 $assignments = q_all("SELECT bt.*, l.ma ma_lop,
                              (SELECT COUNT(*) FROM bai_nop n WHERE n.bai_tap_id = bt.id) da_nop,
-                             (SELECT COUNT(*) FROM dang_ky d WHERE d.lop_hoc_id = bt.lop_hoc_id AND d.trang_thai = 'hieu_luc') si_so
+                             (SELECT COUNT(*) FROM hoc_sinh h WHERE h.id IN (SELECT d.hoc_sinh_id FROM dang_ky d WHERE d.lop_hoc_id = bt.lop_hoc_id
+                                         AND d.ngay_hieu_luc <= DATE(bt.han_nop) AND (d.ngay_ket_thuc IS NULL OR d.ngay_ket_thuc > DATE(bt.han_nop)))
+                                     OR h.id IN (SELECT n.hoc_sinh_id FROM bai_nop n WHERE n.bai_tap_id = bt.id)) si_so
                       FROM bai_tap bt JOIN lop_hoc l ON l.id = bt.lop_hoc_id
                       WHERE l.giao_vien_id = ? ORDER BY bt.han_nop DESC LIMIT 30", [$gv]);
 $bt = my_assignment(get_int('bt') ?? post_int('bt') ?? ($assignments[0]['id'] ?? null), $gv);
@@ -120,8 +135,9 @@ $bt = my_assignment(get_int('bt') ?? post_int('bt') ?? ($assignments[0]['id'] ??
 // Buổi sắp tới của lớp phụ trách, để gắn bài tập
 $classSessions = session_week_options("b.lop_hoc_id IN (SELECT id FROM lop_hoc WHERE giao_vien_id = ? AND trang_thai IN ('cho_lich','dang_hoc')) AND b.trang_thai <> 'da_huy'", [$gv]);
 
+// Hiển thị trang: form Gửi bài giảng và form Giao bài tập
 render_header('Bài giảng & bài tập', 'giaovien/baigiang.php');
-echo page_head('Bài giảng & bài tập', 'Gửi bài giảng sau buổi học, giao bài tập và chấm bài học sinh nộp.');
+echo page_head('Bài giảng & bài tập');
 
 echo '<div class="cols">';
 echo panel('Gửi bài giảng online', errors_html($errors['bg'])
@@ -131,7 +147,7 @@ echo panel('Gửi bài giảng online', errors_html($errors['bg'])
     . input_field('tieu_de', 'Tiêu đề', $old['tieu_de'], ['required' => true, 'attrs' => ' maxlength="200"'])
     . '<div><label for="f_tep">Tệp bài giảng <span aria-hidden="true" style="color:var(--red)">*</span></label>'
     . '<input id="f_tep" type="file" name="tep" accept=".pdf,.doc,.docx,.ppt,.pptx" required>'
-    . '<small class="note">PDF, Word hoặc PowerPoint, tối đa ' . (LECTURE_MAX / 1048576) . ' MB.</small></div>'
+    . '</div>'
     . input_field('mo_ta', 'Ghi chú', $old['mo_ta'], ['type' => 'textarea'])
     . '<div><button class="btn" type="submit">Gửi bài giảng</button></div></form>'
     : '<p class="empty">Chưa có buổi đã dạy ở lớp đang phụ trách.</p>'));
@@ -150,16 +166,19 @@ echo '</div>';
 
 /* ---------- Bài nộp & chấm ---------- */
 if ($bt) {
+    // Ô chọn bài tập để xem
     $sel = '<form class="tools" method="get"><select name="bt" aria-label="Chọn bài tập" onchange="this.form.submit()" style="min-width:320px">';
     foreach ($assignments as $a) $sel .= '<option value="' . e($a['id']) . '"' . ((int)$a['id'] === (int)$bt['id'] ? ' selected' : '') . '>'
         . e("{$a['ma_lop']} · {$a['tieu_de']} · {$a['da_nop']}/{$a['si_so']} đã nộp") . '</option>';
     $sel .= '</select></form>';
 
+    // Học sinh của lớp và bài nộp (nếu có); bài nộp trước, chưa nộp sau
     $subs = q_all("SELECT h.ma, h.ho_ten, n.id nop_id, n.nop_luc, n.ten_tep_goc, n.kich_thuoc, n.diem, n.nhan_xet
                    FROM dang_ky d JOIN hoc_sinh h ON h.id = d.hoc_sinh_id
                    LEFT JOIN bai_nop n ON n.bai_tap_id = ? AND n.hoc_sinh_id = h.id
                    WHERE d.lop_hoc_id = ? AND (d.trang_thai = 'hieu_luc' OR n.id IS NOT NULL)
                    ORDER BY n.nop_luc IS NULL, h.ho_ten", [$bt['id'], $bt['lop_hoc_id']]);
+    // Mỗi dòng: thời điểm nộp (đánh dấu nộp muộn), tệp bài làm, ô điểm và ô nhận xét
     $rows = array_map(function ($s) use ($bt) {
         if (!$s['nop_id']) return [e($s['ho_ten']), tag('Chưa nộp', 'y'), '—', '—', ''];
         $late = strtotime($s['nop_luc']) > strtotime($bt['han_nop']);
@@ -173,6 +192,7 @@ if ($bt) {
     }, $subs);
     $hasSubs = (bool)array_filter($subs, fn($s) => $s['nop_id']);
 
+    // Bảng bài nộp và nút Lưu điểm (chỉ khi đã có bài nộp)
     echo panel('Bài tập đã nộp', $sel
         . '<p class="note">' . e($bt['tieu_de']) . ' · hạn nộp ' . e(fmt_date($bt['han_nop'], 'H:i d/m/Y')) . ($bt['mo_ta'] ? ' · ' . e($bt['mo_ta']) : '') . '</p>'
         . errors_html($errors['cham'])
@@ -181,6 +201,7 @@ if ($bt) {
         . ($hasSubs ? '<div class="tools" style="margin-top:14px"><button class="btn" type="submit">Lưu điểm</button></div>' : '') . '</form>');
 }
 
+// Bảng bài giảng đã gửi, kèm nút Xóa
 echo panel('Bài giảng đã gửi', table(['Buổi', 'Lớp', 'Bài giảng', ''], array_map(fn($g) => [
     e(fmt_date($g['ngay'], 'd/m')), e($g['ma_lop']), lecture_row($g),
     action_button('del_lecture', ['id' => $g['id']], 'Xóa', 'btn sm ghost', 'Xóa bài giảng này?'),

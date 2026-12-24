@@ -1,0 +1,23 @@
+# Dữ liệu người dùng – không bao giờ đưa lên GitHub
+uploads/*
+backups/*
+exports/*
+!uploads/.htaccess
+!backups/.htaccess
+!exports/.htaccess
+database/du_lieu.sql
+database/du_lieu.sql.tmp
+database/tai_khoan_thu.txt
+
+# Cấu hình có bí mật, dữ liệu chạy trên máy, gói phát hành
+*.env
+!*.env.mau
+var/
+dist/
+
+# Tài liệu nhóm, tệp thử
+.a/
+web/
+*.docx
+/test*.xlsx
+.superpowers/

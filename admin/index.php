@@ -1,11 +1,15 @@
 <?php
+// Trang tổng quan của quản trị viên: số liệu chính, việc cần xử lý, thao tác gần đây
 require dirname(__DIR__) . '/includes/bootstrap.php';
+// Chỉ quản trị viên được vào
 $u = require_role('admin');
 
+// Số liệu tổng: tài khoản, học sinh đang học, lớp đang học, đề nghị chờ xử lý theo loại
 $tongTk   = q_val('SELECT COUNT(*) FROM tai_khoan');
 $tongHs   = q_val("SELECT COUNT(*) FROM hoc_sinh WHERE trang_thai = 'dang_hoc'");
 $lopHoc   = q_val("SELECT COUNT(*) FROM lop_hoc WHERE trang_thai = 'dang_hoc'");
 $deNghi   = q_all("SELECT loai, COUNT(*) n FROM de_nghi WHERE trang_thai = 'cho_xu_ly' GROUP BY loai");
+// Lớp chờ khai giảng / đang học có sĩ số dưới mức tối thiểu
 $thieuSiSo = q_all(
     "SELECT l.ma, l.ten, l.si_so_toi_thieu,
             (SELECT COUNT(*) FROM dang_ky d WHERE d.lop_hoc_id = l.id AND d.trang_thai = 'hieu_luc') si_so
@@ -23,8 +27,10 @@ $treChot = q_all("SELECT l.ma, COUNT(*) n FROM buoi_hoc b JOIN lop_hoc l ON l.id
                   WHERE l.trang_thai = 'dang_hoc' AND b.trang_thai <> 'da_huy' AND b.diem_danh_chot = 0 AND " . deadline_sql() . " < NOW()
                   GROUP BY l.id ORDER BY l.ma");
 
+// Tổng số việc chờ xử lý
 $soViec = array_sum(array_column($deNghi, 'n')) + count($thieuSiSo) + count($quaHan) + (int)$chuaPhanCong + count($thieuBuoi) + count($treChot);
 
+// Ghép danh sách việc cần làm thành các câu mô tả
 $viec = [];
 foreach ($deNghi as $d) $viec[] = $d['n'] . ' đề nghị ' . mb_strtolower(label('dn_loai', $d['loai'])) . ' chờ xử lý';
 if ($thieuSiSo) $viec[] = count($thieuSiSo) . ' lớp chưa đủ sĩ số tối thiểu: '
@@ -33,12 +39,14 @@ if ($quaHan) $viec[] = count($quaHan) . ' lớp đã tới ngày khai giảng m�
 if ($chuaPhanCong) $viec[] = "$chuaPhanCong lớp chưa phân công giáo viên";
 if ($thieuBuoi) $viec[] = count($thieuBuoi) . ' lớp thiếu buổi cần xếp bù: ' . implode(', ', array_map(fn($l) => "{$l['ma']} (thiếu {$l['n']})", $thieuBuoi));
 if ($treChot) $viec[] = 'Buổi quá hạn chốt điểm danh (23:00 ngày học): ' . implode(', ', array_map(fn($l) => "{$l['ma']} ({$l['n']} buổi)", $treChot))
-    . ' – xem ở Danh sách lớp để cho phép chốt bù';
+    . ' – giáo viên chưa chốt';
 
+// 6 thao tác gần nhất trong nhật ký
 $log = q_all('SELECT thoi_gian, ten_dang_nhap, hanh_dong, doi_tuong FROM nhat_ky ORDER BY id DESC LIMIT 6');
 
+// Hiển thị: ô số liệu, khung việc cần làm, khung thao tác gần đây
 render_header('Tổng quan', 'admin/index.php');
-echo page_head('Tổng quan', 'Hệ thống, hồ sơ và tổ chức lớp học.');
+echo page_head('Tổng quan');
 echo stats([[$tongTk, 'Tài khoản'], [$tongHs, 'Học sinh đang học'], [$lopHoc, 'Lớp đang học'], [$soViec, 'Việc chờ xử lý']]);
 echo '<div class="cols">';
 echo panel('Việc cần làm', $viec

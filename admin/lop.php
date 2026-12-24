@@ -4,8 +4,10 @@
 // Mở lớp kèm lịch cố định (phòng + ca + các thứ trong tuần): hệ thống sinh đủ số buổi của khóa học
 // và chặn nếu phòng hoặc giáo viên đã có lịch ở ca đó.
 require dirname(__DIR__) . '/includes/bootstrap.php';
+// Chỉ quản trị viên được vào
 $u = require_role('admin');
 
+// Lỗi kiểm tra dữ liệu, form đang mở và dữ liệu đã nhập (giữ lại khi có lỗi)
 $errors = [];
 $form = get_str('form');          // 'new' | 'edit' | 'lich' | 'huy'
 $old = [];
@@ -22,6 +24,7 @@ function teacher_options(?int $current = null): array
 /** Đọc & kiểm tra các trường chung của form lớp. */
 function read_class_form(array &$errors): array
 {
+    // Đọc mã, tên, khóa học, giáo viên, sĩ số tối thiểu rồi kiểm tra từng trường
     $d = [
         'ma' => strtoupper(post_str('ma', 20)),
         'ten' => post_str('ten', 120),
@@ -36,6 +39,7 @@ function read_class_form(array &$errors): array
     return $d;
 }
 
+// Xử lý các thao tác gửi lên (mọi form đều kiểm tra CSRF)
 if (is_post()) {
     csrf_check();
     $action = post_str('action');
@@ -44,6 +48,7 @@ if (is_post()) {
     /* ---------- Mở lớp mới ---------- */
     if ($action === 'create') {
         $form = 'new';
+        // Đọc form mở lớp: thông tin chung + danh sách học sinh đã tích
         $old = read_class_form($errors);
         $students = array_values(array_unique(array_filter(array_map('intval', (array)($_POST['hoc_sinh'] ?? [])))));
         $old['hoc_sinh'] = $students;
@@ -53,6 +58,7 @@ if (is_post()) {
         $old['thu'] = array_values(array_intersect([1, 2, 3, 4, 5, 6, 7], array_map('intval', (array)($_POST['thu'] ?? []))));
         $old['ngay_bat_dau'] = post_str('ngay_bat_dau', 10);
 
+        // Khóa học phải đang mở, giáo viên phải đang dạy
         $kh = $old['khoa_hoc_id'] ? q_one('SELECT ma, trang_thai, so_buoi FROM khoa_hoc WHERE id = ?', [$old['khoa_hoc_id']]) : null;
         if (!$kh) $errors['khoa_hoc_id'] = 'Chọn khóa học.';
         elseif ($kh['trang_thai'] !== 'dang_mo') $errors['khoa_hoc_id'] = 'Khóa học đang tạm ngưng, không mở được lớp mới.';
@@ -67,6 +73,7 @@ if (is_post()) {
             $old['si_so_toi_da'] = (int)$cap;
             if (!isset($errors['si_so_toi_thieu']) && (int)$old['si_so_toi_thieu'] > $cap) $errors['si_so_toi_thieu'] = "Sĩ số tối thiểu không được lớn hơn sức chứa phòng ($cap chỗ).";
         }
+        // Kiểm tra ca, thứ, ngày khai giảng và số học sinh không vượt sức chứa phòng
         if (!isset(CA_HOC[$old['ca_hoc'] ?? 0])) $errors['ca_hoc'] = 'Chọn ca học.';
         if (!$old['thu']) $errors['thu'] = 'Chọn ít nhất một thứ trong tuần.';
         if (!valid_date($old['ngay_bat_dau'])) $errors['ngay_bat_dau'] = 'Chọn ngày khai giảng.';
@@ -83,6 +90,7 @@ if (is_post()) {
         }
         if (!$errors) {
             [$s, $e] = CA_HOC[$old['ca_hoc']];
+            // Thử từng buổi: trùng thì báo tối đa 6 lỗi, kèm gợi ý phòng và giáo viên còn trống ở ca đó
             $probe = ['id' => 0, 'si_so_toi_da' => (int)$old['si_so_toi_da'], 'ngay_bat_dau' => null, 'ngay_ket_thuc' => null];
             $clash = [];
             foreach ($dates as $d) {
@@ -101,6 +109,7 @@ if (is_post()) {
 
         if (!$errors) {
             try {
+                // Lưu trong một giao dịch: tạo lớp, tạo các buổi học, xếp học sinh vào lớp
                 $ma = tx(function () use ($old, $students, $u, $dates, $s, $e) {
                     $ma = $old['ma'] !== '' ? $old['ma'] : next_code('lop_hoc', 'L-', 3);
                     q('INSERT INTO lop_hoc (ma, ten, khoa_hoc_id, giao_vien_id, si_so_toi_thieu, si_so_toi_da, phong_hoc_id, ca_hoc, thu_hoc, ngay_bat_dau, ngay_ket_thuc, created_by)
@@ -117,6 +126,7 @@ if (is_post()) {
                     refresh_class_status($lopId);
                     return $ma;
                 });
+                // Ghi nhật ký và báo kết quả
                 write_log('Mở lớp', $ma, $old['ten'] . ' · ' . thu_text(implode(',', $old['thu'])) . ' ' . ca_label($old['ca_hoc']) . ' · ' . count($dates) . ' buổi · ' . count($students) . ' học sinh');
                 $st = q_val('SELECT trang_thai FROM lop_hoc WHERE ma = ?', [$ma]);
                 flash('ok', "Đã mở lớp $ma – {$old['ten']}: " . count($dates) . ' buổi, ' . thu_text(implode(',', $old['thu'])) . ', ' . ca_label($old['ca_hoc'])
@@ -139,11 +149,13 @@ if (is_post()) {
         if (!$cur) { flash('err', 'Không tìm thấy lớp.'); redirect('admin/lop.php'); }
         $old = array_intersect_key($cur, array_flip(['khoa_hoc_id', 'phong_hoc_id', 'ca_hoc', 'thu_hoc', 'ngay_bat_dau', 'ngay_ket_thuc', 'si_so_toi_da', 'trang_thai']))
             + ['id' => $id] + read_class_form($errors);
+        // Chỉ sửa được lớp chờ khai giảng / đang học; sĩ số tối thiểu không vượt sức chứa phòng
         if (!in_array($cur['trang_thai'], ['cho_lich', 'dang_hoc'], true)) $errors[] = 'Lớp đã kết thúc hoặc đã hủy, không sửa được.';
         if (!isset($errors['si_so_toi_thieu']) && (int)$old['si_so_toi_thieu'] > (int)$cur['si_so_toi_da']) {
             $errors['si_so_toi_thieu'] = "Sĩ số tối thiểu không được lớn hơn sức chứa phòng ({$cur['si_so_toi_da']} chỗ).";
         }
 
+        // Đổi giáo viên: các buổi chưa học chuyển sang giáo viên mới, giáo viên mới không được trùng lịch
         $newGv = $old['giao_vien_id'];
         $oldGv = $cur['giao_vien_id'] ? (int)$cur['giao_vien_id'] : null;
         $moving = [];
@@ -170,6 +182,7 @@ if (is_post()) {
 
         if (!$errors) {
             try {
+                // Lưu thông tin lớp và chuyển giáo viên của các buổi chưa học
                 tx(function () use ($old, $id, $cur, $newGv, $moving) {
                     q('UPDATE lop_hoc SET ma = ?, ten = ?, giao_vien_id = ?, si_so_toi_thieu = ? WHERE id = ?',
                         [$old['ma'] !== '' ? $old['ma'] : $cur['ma'], $old['ten'], $newGv, (int)$old['si_so_toi_thieu'], $id]);
@@ -193,11 +206,13 @@ if (is_post()) {
     elseif ($action === 'cancel' && $id) {
         $form = 'huy';
         $cur = q_one('SELECT * FROM lop_hoc WHERE id = ?', [$id]);
+        // Chỉ hủy được lớp chờ khai giảng / đang học, phải nhập lý do
         $reason = post_str('ly_do', 255);
         $old = ['id' => $id, 'ly_do' => $reason];
         if (!$cur || !in_array($cur['trang_thai'], ['cho_lich', 'dang_hoc'], true)) $errors[] = 'Lớp không ở trạng thái có thể hủy.';
         if ($reason === '') $errors['ly_do'] = 'Nhập lý do hủy lớp.';
         if (!$errors) {
+            // Hủy lớp, kết thúc các đăng ký, hủy các buổi chưa học, đóng đề nghị còn chờ
             $n = tx(function () use ($id, $reason) {
                 q("UPDATE lop_hoc SET trang_thai = 'da_huy', ly_do_huy = ? WHERE id = ?", [$reason, $id]);
                 $n = q("UPDATE dang_ky SET trang_thai = 'da_huy', ngay_ket_thuc = GREATEST(ngay_hieu_luc, CURDATE())
@@ -217,6 +232,7 @@ if (is_post()) {
     /* ---------- Kết thúc lớp (kể cả kết thúc sớm: các buổi chưa diễn ra bị hủy) ---------- */
     elseif ($action === 'finish' && $id) {
         $cur = q_one('SELECT * FROM lop_hoc WHERE id = ?', [$id]);
+        // Điều kiện kết thúc: lớp đang học, mọi buổi đã học đã chốt điểm danh, không còn đợt kiểm tra nháp
         $problems = [];
         $future = 0;
         if (!$cur || $cur['trang_thai'] !== 'dang_hoc') $problems[] = 'Chỉ kết thúc được lớp đang học.';
@@ -234,6 +250,7 @@ if (is_post()) {
         if ($problems) {
             flash('err', "Chưa thể kết thúc lớp: " . implode('; ', $problems) . '. Giáo viên cần hoàn thiện dữ liệu trước.');
         } else {
+            // Hủy các buổi còn lại, chuyển lớp và các đăng ký sang "Kết thúc", đóng các đề nghị còn chờ
             tx(function () use ($id) {
                 // Buổi chưa tới giờ vào ca -> hủy; buổi đã bắt đầu mà không có học sinh nào -> hủy (không có gì để điểm danh)
                 q("UPDATE buoi_hoc SET trang_thai = 'da_huy', ly_do_doi = 'Kết thúc lớp sớm'
@@ -245,6 +262,7 @@ if (is_post()) {
                 q("UPDATE dang_ky SET trang_thai = 'ket_thuc', ngay_ket_thuc = GREATEST(ngay_hieu_luc, CURDATE()) WHERE lop_hoc_id = ? AND trang_thai = 'hieu_luc'", [$id]);
                 close_class_requests($id, 'Lớp đã kết thúc.');
             });
+            // Ghi nhật ký (kèm số buổi thiếu so với khóa học nếu có)
             $short = owed_sessions($id);
             write_log('Kết thúc lớp', $cur['ma'], ($future ? "Kết thúc sớm, hủy $future buổi chưa diễn ra" : 'Kết thúc') . ($short ? " · thiếu $short buổi so với khóa học" : ''));
             flash('ok', "Lớp {$cur['ma']} đã kết thúc" . ($future ? ", $future buổi chưa diễn ra đã được hủy" : '')
@@ -258,6 +276,7 @@ if (is_post()) {
         $form = 'lich';
         $cur = q_one('SELECT l.*, g.ho_ten ten_gv FROM lop_hoc l LEFT JOIN giao_vien g ON g.id = l.giao_vien_id WHERE l.id = ?', [$id]);
         if (!$cur) { flash('err', 'Không tìm thấy lớp.'); redirect('admin/lop.php'); }
+        // Đọc lịch mới; lớp đã khai giảng thì không được đổi lịch
         $old = ['id' => $id, 'phong_hoc_id' => post_int('phong_hoc_id'), 'ca_hoc' => post_int('ca_hoc'),
                 'thu' => array_values(array_intersect([1, 2, 3, 4, 5, 6, 7], array_map('intval', (array)($_POST['thu'] ?? [])))),
                 'tu_ngay' => post_str('tu_ngay', 10), 'ly_do' => post_str('ly_do', 255)];
@@ -266,6 +285,7 @@ if (is_post()) {
         if ($old['ly_do'] === '') $errors['ly_do'] = 'Nhập lý do đổi lịch.';
         if (!$errors) {
             try {
+                // Đổi lịch trong một giao dịch (trùng lịch thì hủy toàn bộ), rồi ghi nhật ký và báo kết quả
                 [$removed, $dates] = tx(fn() => reschedule_class($cur, (int)$old['phong_hoc_id'], (int)$old['ca_hoc'], $old['thu'], $old['tu_ngay'], (int)$u['id']));
                 $room = q_val('SELECT ten FROM phong_hoc WHERE id = ?', [$old['phong_hoc_id']]);
                 $what = thu_text(implode(',', $old['thu'])) . ' · ' . ca_label((int)$old['ca_hoc']) . " · $room";
@@ -287,6 +307,7 @@ if (is_post()) {
     elseif ($action === 'reserve' && ($dk = post_int('dk'))) {
         $lopId = post_int('lop');
         try {
+            // Kết thúc đăng ký ở trạng thái bảo lưu, ghi nhận số buổi còn lại
             [$row, $left] = reserve_enrollment($dk, date('Y-m-d'), post_str('ly_do', 150));
             write_log('Bảo lưu', $row['ma_lop'], "{$row['ma_hs']} – {$row['ho_ten']} · còn $left buổi");
             flash('ok', "{$row['ho_ten']} đã bảo lưu ở lớp {$row['ma_lop']} (còn $left buổi). Khi quay lại, xếp học sinh vào lớp cùng khóa ở trang Xếp lớp.");
@@ -296,28 +317,16 @@ if (is_post()) {
         redirect('admin/lop.php?xem=' . $lopId);
     }
 
-    /* ---------- Cho phép chốt bù điểm danh: buổi quá hạn 23:00 được gia hạn tới 23:00 hôm nay ---------- */
-    elseif ($action === 'extend' && ($bId = post_int('buoi'))) {
-        $b = q_one("SELECT b.*, l.ma FROM buoi_hoc b JOIN lop_hoc l ON l.id = b.lop_hoc_id
-                    WHERE b.id = ? AND b.trang_thai <> 'da_huy' AND b.diem_danh_chot = 0 AND " . deadline_sql() . " < NOW()", [$bId]);
-        if (!$b) flash('err', 'Buổi không cần gia hạn (đã chốt, đã hủy hoặc còn hạn).');
-        else {
-            q("UPDATE buoi_hoc SET han_chot = TIMESTAMP(CURDATE(), '23:00:00') WHERE id = ?", [$bId]);
-            write_log('Cho phép chốt bù', $b['ma'], session_text($b));
-            flash('ok', "Giáo viên được chốt điểm danh buổi " . session_text($b) . ' đến 23:00 hôm nay.');
-        }
-        redirect('admin/lop.php?xem=' . (int)($b['lop_hoc_id'] ?? 0));
-    }
-
     /* ---------- Mở lại đợt kiểm tra đã công bố để giáo viên sửa điểm ---------- */
     elseif ($action === 'reopen_test' && ($dotId = post_int('dot'))) {
+        // Chỉ mở lại đợt đã công bố của lớp đang học, phải có lý do; đợt trở về bản nháp
         $dot = q_one("SELECT d.*, l.ma, l.trang_thai tt_lop FROM dot_kiem_tra d JOIN lop_hoc l ON l.id = d.lop_hoc_id WHERE d.id = ?", [$dotId]);
         $reason = post_str('ly_do', 200);
         if (!$dot || $dot['trang_thai'] !== 'cong_bo') flash('err', 'Đợt kiểm tra không ở trạng thái đã công bố.');
         elseif ($dot['tt_lop'] !== 'dang_hoc') flash('err', 'Chỉ mở lại điểm của lớp đang học.');
         elseif ($reason === '') flash('err', 'Nhập lý do mở lại để sửa điểm.');
         else {
-            q("UPDATE dot_kiem_tra SET trang_thai = 'nhap', cong_bo_luc = NULL WHERE id = ?", [$dotId]);
+            q("UPDATE dot_kiem_tra SET trang_thai = 'nhap', cong_bo_luc = NULL, cong_bo_boi = NULL WHERE id = ?", [$dotId]);
             write_log('Mở lại điểm', $dot['ma'], "{$dot['ten']} · $reason");
             flash('ok', "Đợt \"{$dot['ten']}\" đã về bản nháp; giáo viên sửa điểm rồi công bố lại.");
         }
@@ -328,6 +337,7 @@ if (is_post()) {
     elseif ($action === 'drop' && ($dk = post_int('dk'))) {
         $lopId = post_int('lop');
         try {
+            // Kết thúc đăng ký của học sinh ở trạng thái "Ngừng học"
             $row = end_enrollment($dk, 'ngung_hoc', date('Y-m-d'));
             write_log('Ngừng học', $row['ma_lop'], $row['ma_hs'] . ' – ' . $row['ho_ten']);
             flash('ok', "{$row['ho_ten']} đã ngừng học ở lớp {$row['ma_lop']}.");
@@ -343,6 +353,7 @@ if (!is_post() && $form === 'edit' && ($id = get_int('id'))) {
     $old = q_one('SELECT * FROM lop_hoc WHERE id = ?', [$id]) ?? [];
     if (!$old) { flash('err', 'Không tìm thấy lớp.'); redirect('admin/lop.php'); }
 }
+// Form hủy lớp và form đổi lịch: điền sẵn lịch hiện tại của lớp
 if (!is_post() && $form === 'huy' && ($id = get_int('id'))) $old = ['id' => $id];
 if (!is_post() && $form === 'lich' && ($id = get_int('id')) && ($l = q_one('SELECT * FROM lop_hoc WHERE id = ?', [$id]))) {
     $old = ['id' => $id, 'phong_hoc_id' => $l['phong_hoc_id'], 'ca_hoc' => $l['ca_hoc'],
@@ -350,40 +361,42 @@ if (!is_post() && $form === 'lich' && ($id = get_int('id')) && ($l = q_one('SELE
             'tu_ngay' => max(date('Y-m-d'), $l['trang_thai'] === 'cho_lich' ? (string)$l['ngay_bat_dau'] : date('Y-m-d')), 'ly_do' => ''];
 }
 
+// Hàm phụ cho form: lấy giá trị đã nhập, lấy lỗi của ô, đường dẫn quay lại, lỗi chung
 $v = fn($k, $d = '') => $old[$k] ?? $d;
 $err = fn($k) => $errors[$k] ?? null;
 $back = e(url('admin/lop.php'));
 $generalErrors = errors_html(array_filter($errors, 'is_int', ARRAY_FILTER_USE_KEY));
 
+// Hiển thị trang
 render_header('Lớp học', 'admin/lop.php');
-echo page_head('Lớp học', 'Mở lớp kèm lịch cố định theo ca (1,5 giờ/buổi, các ca cách nhau 30 phút). Hệ thống chặn nếu phòng hoặc giáo viên đã có lịch ở ca đó.');
+echo page_head('Lớp học');
 
 /* ================= FORM MỞ LỚP / SỬA ================= */
 if ($form === 'new' || $form === 'edit') {
     $isEdit = $form === 'edit';
+    // Khóa học: khi sửa chỉ hiện khóa của lớp (không đổi được), khi mở mới là các khóa đang mở
     $courses = $isEdit
         ? q_all('SELECT id, CONCAT(ma, " · ", ten) t FROM khoa_hoc WHERE id = ?', [$v('khoa_hoc_id')])
         : q_all("SELECT id, CONCAT(ma, ' · ', ten, COALESCE(CONCAT(' (', trinh_do, ')'), '')) t FROM khoa_hoc WHERE trang_thai = 'dang_mo' ORDER BY ma");
+    // Các ô thông tin chung của lớp
     $h = $generalErrors . '<form method="post" class="form" novalidate>' . csrf_field()
         . '<input type="hidden" name="action" value="' . ($isEdit ? 'update' : 'create') . '"><input type="hidden" name="id" value="' . e($v('id')) . '">'
         . select_field('khoa_hoc_id', 'Khóa học', array_column($courses, 't', 'id'), $v('khoa_hoc_id'),
             ['placeholder' => $isEdit ? null : '— Chọn khóa học —', 'err' => $err('khoa_hoc_id'), 'attrs' => $isEdit ? ' disabled' : ''])
         . input_field('ten', 'Tên lớp', $v('ten'), ['required' => true, 'err' => $err('ten'), 'attrs' => ' maxlength="120"', 'hint' => 'vd: IELTS 5.5 – A3'])
-        . input_field('ma', 'Mã lớp', $v('ma'), ['err' => $err('ma'), 'hint' => $isEdit ? '' : 'Để trống để hệ thống tự cấp mã.'])
+        . input_field('ma', 'Mã lớp', $v('ma'), ['err' => $err('ma')])
         . select_field('giao_vien_id', 'Giáo viên phụ trách', teacher_options($v('giao_vien_id') ? (int)$v('giao_vien_id') : null), $v('giao_vien_id'),
             ['placeholder' => '— Chưa phân công —', 'err' => $err('giao_vien_id')])
         . input_field('si_so_toi_thieu', 'Sĩ số tối thiểu', $v('si_so_toi_thieu', '8'), ['type' => 'number', 'required' => true, 'err' => $err('si_so_toi_thieu'), 'attrs' => ' min="1"'])
-        . ($isEdit ? '<p class="note" style="align-self:end">Sĩ số tối đa: <b>' . (int)$v('si_so_toi_da') . '</b> (bằng sức chứa phòng của lớp)</p>'
-                   : '<p class="note" style="align-self:end">Sĩ số tối đa bằng sức chứa của phòng học đã chọn.</p>')
+        . ($isEdit ? '<p class="note" style="align-self:end">Sĩ số tối đa: <b>' . (int)$v('si_so_toi_da') . '</b></p>' : '')
         ;
 
     if ($isEdit) {
+        // Khi sửa: chỉ hiển thị lịch học hiện tại (đổi lịch dùng form riêng)
         $h .= '<p class="full note">Lịch học: <b>' . e(thu_text($v('thu_hoc')) ?: '—') . ' · ' . e($v('ca_hoc') ? ca_label((int)$v('ca_hoc')) : '—')
             . ' · ' . e(q_val('SELECT ten FROM phong_hoc WHERE id = ?', [$v('phong_hoc_id') ?: 0]) ?? '—') . '</b> · '
             . e(fmt_date($v('ngay_bat_dau'))) . ' – ' . e(fmt_date($v('ngay_ket_thuc')))
-            . (!class_started(['trang_thai' => $v('trang_thai'), 'ngay_bat_dau' => $v('ngay_bat_dau')])
-                ? '. Đổi phòng, ca, thứ hoặc dời khai giảng ở nút <a href="?form=lich&id=' . e($v('id')) . '">Dời khai giảng / đổi lịch</a>.</p>'
-                : '. Lớp đã khai giảng nên không được đổi lịch; buổi giáo viên nghỉ được hủy qua báo nghỉ và xếp buổi bù.</p>');
+            . '.</p>';
     } else {
         // Lịch cố định của lớp
         $thuBoxes = '<div class="full"><label>Học vào các thứ <span style="color:var(--red)">*</span></label><div class="tools" style="margin:0">';
@@ -395,14 +408,14 @@ if ($form === 'new' || $form === 'edit') {
         $h .= '<h3 class="full" style="margin:8px 0 0;font-size:15px">Lịch học cố định</h3>'
             . select_field('phong_hoc_id', 'Phòng học', room_options(), $v('phong_hoc_id'), ['placeholder' => '— Chọn phòng —', 'err' => $err('phong_hoc_id')])
             . select_field('ca_hoc', 'Ca học', ca_options(), $v('ca_hoc'), ['placeholder' => '— Chọn ca —', 'err' => $err('ca_hoc')])
-            . input_field('ngay_bat_dau', 'Ngày khai giảng', $v('ngay_bat_dau'), ['type' => 'date', 'required' => true, 'err' => $err('ngay_bat_dau'), 'attrs' => ' min="' . date('Y-m-d') . '"',
-                'hint' => 'Hệ thống tạo đủ số buổi của khóa học từ ngày này theo các thứ đã chọn.'])
+            . input_field('ngay_bat_dau', 'Ngày khai giảng', $v('ngay_bat_dau'), ['type' => 'date', 'required' => true, 'err' => $err('ngay_bat_dau'), 'attrs' => ' min="' . date('Y-m-d') . '"'])
             . '<div></div>'
             . $thuBoxes;
     }
 
     if (!$isEdit) {
         // Danh sách học sinh ban đầu
+        // Các học sinh đang học, kèm lớp đang học (nếu có)
         $hsList = q_all("SELECT h.id, h.ma, h.ho_ten, h.ngay_sinh,
                                 (SELECT GROUP_CONCAT(l.ma ORDER BY l.ma SEPARATOR ', ') FROM dang_ky d JOIN lop_hoc l ON l.id = d.lop_hoc_id
                                  WHERE d.hoc_sinh_id = h.id AND d.trang_thai = 'hieu_luc') lop
@@ -418,10 +431,11 @@ if ($form === 'new' || $form === 'edit') {
                 . (isset($picked[$s['id']]) ? ' checked' : '') . ($s['lop'] ? ' disabled title="Đang học lớp khác"' : '') . ' aria-label="Chọn ' . e($s['ho_ten']) . '" style="width:auto"></td>'
                 . '<td>' . e($s['ma']) . '</td><td>' . e($s['ho_ten']) . '</td><td>' . e(fmt_date($s['ngay_sinh'])) . '</td><td>' . e($s['lop'] ?? '—') . '</td></tr>';
         }
-        $h .= '</tbody></table></div><small class="note">Mỗi học sinh chỉ học một khóa tại một thời điểm: học sinh đang học lớp khác không chọn được (dùng Chuyển lớp). Có thể bỏ trống và thêm từng học sinh sau ở trang Xếp lớp.</small></div>';
+        $h .= '</tbody></table></div></div>';
+        
     }
     $h .= '<div class="full"><button class="btn" type="submit">' . ($isEdit ? 'Lưu thay đổi' : 'Lưu lớp') . '</button> <a class="btn ghost" href="' . $back . '">Hủy</a> '
-        . '<span class="note">Lớp chuyển sang “Đang học” khi đủ sĩ số tối thiểu.</span></div></form>';
+        . '</div></form>';
     echo panel($isEdit ? 'Sửa lớp ' . $v('ma') : 'Mở lớp mới', $h);
 }
 
@@ -429,9 +443,10 @@ if ($form === 'new' || $form === 'edit') {
 if ($form === 'lich' && ($lop = q_one('SELECT l.*, k.so_buoi FROM lop_hoc l JOIN khoa_hoc k ON k.id = l.khoa_hoc_id WHERE l.id = ?', [$v('id')]))
     && (class_started($lop) || !in_array($lop['trang_thai'], ['cho_lich', 'dang_hoc'], true))) {
     echo panel("Đổi lịch lớp {$lop['ma']}", '<div class="alert err">Lớp ' . (class_started($lop) ? 'đã khai giảng ngày ' . e(fmt_date($lop['ngay_bat_dau'])) : e(mb_strtolower(strip_tags(label('lop', $lop['trang_thai'])))))
-        . ' nên không đổi lịch được. Chỉ lớp chưa khai giảng mới dời khai giảng / đổi lịch. Buổi giáo viên nghỉ: duyệt báo nghỉ rồi giáo viên xếp buổi bù.</div>'
+        . ' nên không đổi lịch được.</div>'
         . '<a class="btn ghost" href="?xem=' . e($lop['id']) . '">Quay lại lớp</a>');
 } elseif ($form === 'lich' && $lop) {
+    // Form đổi lịch: số buổi đã học, các ô chọn thứ, phòng, ca, ngày áp dụng, lý do
     $done = (int)q_val("SELECT COUNT(*) FROM buoi_hoc b WHERE b.lop_hoc_id = ? AND b.trang_thai <> 'da_huy'
                           AND (b.diem_danh_chot = 1 OR EXISTS (SELECT 1 FROM diem_danh dd WHERE dd.buoi_hoc_id = b.id))", [$lop['id']]);
     $thuBoxes = '<div class="full"><label>Học vào các thứ <span style="color:var(--red)">*</span></label><div class="tools" style="margin:0">';
@@ -444,10 +459,6 @@ if ($form === 'lich' && ($lop = q_one('SELECT l.*, k.so_buoi FROM lop_hoc l JOIN
     echo panel(($isWaiting ? 'Dời khai giảng / đổi lịch lớp ' : 'Đổi lịch lớp ') . "{$lop['ma']} – {$lop['ten']}", $generalErrors
         . '<p class="note">Lịch hiện tại: <b>' . e(thu_text($lop['thu_hoc']) . ' · ' . ($lop['ca_hoc'] ? ca_label((int)$lop['ca_hoc']) : '—')) . '</b> · '
         . e(fmt_date($lop['ngay_bat_dau'])) . ' – ' . e(fmt_date($lop['ngay_ket_thuc'])) . " · đã học $done/{$lop['so_buoi']} buổi.</p>"
-        . '<p class="note">' . ($isWaiting
-            ? 'Lớp chưa khai giảng: mọi buổi chưa học (kể cả các buổi đã qua ngày) được bỏ và tạo lại đủ số buổi từ ngày khai giảng mới.'
-            : 'Các buổi chưa học từ ngày áp dụng được bỏ và tạo lại theo lịch mới cho đủ số buổi của khóa học; buổi đã học giữ nguyên, buổi đã hủy được bù.')
-        . ' Sĩ số tối đa đổi theo sức chứa phòng mới. Hệ thống chặn nếu phòng, giáo viên hoặc học sinh đã có lịch.</p>'
         . '<form method="post" class="form" novalidate>' . csrf_field()
         . '<input type="hidden" name="action" value="reschedule"><input type="hidden" name="id" value="' . e($lop['id']) . '">'
         . select_field('phong_hoc_id', 'Phòng học', room_options(), $v('phong_hoc_id'), ['placeholder' => '— Chọn phòng —'])
@@ -459,6 +470,7 @@ if ($form === 'lich' && ($lop = q_one('SELECT l.*, k.so_buoi FROM lop_hoc l JOIN
 }
 
 /* ================= FORM HỦY LỚP ================= */
+// Xác nhận hủy lớp: báo sĩ số hiện tại và hậu quả, nhập lý do
 if ($form === 'huy' && ($lop = q_one('SELECT * FROM lop_hoc WHERE id = ?', [$v('id')]))) {
     echo panel("Hủy lớp {$lop['ma']} – {$lop['ten']}", $generalErrors
         . '<p>Lớp đang có <b>' . class_size((int)$lop['id']) . '</b> học sinh. Khi hủy: các đăng ký kết thúc, các buổi chưa học bị hủy, đề nghị đang chờ liên quan tự đóng.'
@@ -471,10 +483,12 @@ if ($form === 'huy' && ($lop = q_one('SELECT * FROM lop_hoc WHERE id = ?', [$v('
 
 /* ================= XEM DANH SÁCH LỚP ================= */
 if ($xem = get_int('xem')) {
+    // Thông tin lớp, khóa học, giáo viên, phòng
     $lop = q_one("SELECT l.*, k.ten ten_khoa, k.so_buoi, g.ho_ten ten_gv, p.ten ten_phong FROM lop_hoc l JOIN khoa_hoc k ON k.id = l.khoa_hoc_id
                   LEFT JOIN phong_hoc p ON p.id = l.phong_hoc_id
                   LEFT JOIN giao_vien g ON g.id = l.giao_vien_id WHERE l.id = ?", [$xem]);
     if ($lop) {
+        // Học sinh đang học, lịch sử đăng ký đã kết thúc, tiến độ buổi học, số buổi thiếu
         $active = q_all("SELECT d.id, d.ngay_hieu_luc, h.ma, h.ho_ten, h.dien_thoai, h.ngay_sinh FROM dang_ky d JOIN hoc_sinh h ON h.id = d.hoc_sinh_id
                          WHERE d.lop_hoc_id = ? AND d.trang_thai = 'hieu_luc' ORDER BY h.ho_ten", [$xem]);
         $history = q_all("SELECT d.*, h.ma, h.ho_ten FROM dang_ky d JOIN hoc_sinh h ON h.id = d.hoc_sinh_id
@@ -482,11 +496,13 @@ if ($xem = get_int('xem')) {
         $sess = q_one("SELECT SUM(trang_thai = 'hoan_tat') xong, SUM(trang_thai <> 'da_huy') tong FROM buoi_hoc WHERE lop_hoc_id = ?", [$xem]);
         $open = in_array($lop['trang_thai'], ['cho_lich', 'dang_hoc'], true);
         $owed = $open ? owed_sessions($xem) : 0;
-        // Buổi quá hạn chốt điểm danh (mặc định 23:00 ngày học)
+        // Buổi đã quá hạn điểm danh (23:00 ngày học) mà giáo viên chưa chốt: chỉ để theo dõi, giáo viên tự chốt
         $late = q_all("SELECT b.* FROM buoi_hoc b WHERE b.lop_hoc_id = ? AND b.trang_thai <> 'da_huy' AND b.diem_danh_chot = 0
                        AND " . deadline_sql() . " < NOW() ORDER BY b.ngay, b.gio_bat_dau", [$xem]);
+        // Các đợt kiểm tra của lớp
         $tests = q_all("SELECT * FROM dot_kiem_tra WHERE lop_hoc_id = ? ORDER BY ngay, id", [$xem]);
 
+        // Thanh nút thao tác với lớp (chỉ khi lớp còn mở): thêm học sinh, sửa, đổi lịch, kết thúc, hủy
         $tools = '<div class="tools">';
         if ($open) {
             $tools .= '<a class="btn" href="' . e(url('admin/xeplop.php?lop=' . $xem)) . '">Thêm học sinh</a>'
@@ -503,10 +519,11 @@ if ($xem = get_int('xem')) {
         }
         $tools .= '<span style="flex:1"></span><a class="btn ghost" href="' . $back . '">Đóng</a></div>';
 
+        // Khung danh sách lớp: thông tin chung, cảnh báo, bảng học sinh (chuyển lớp / bảo lưu / ngừng học), đợt kiểm tra, lịch sử đăng ký
         echo panel("Danh sách lớp {$lop['ma']} – {$lop['ten']}",
             $tools
             . ($lop['trang_thai'] === 'cho_lich' && $lop['ngay_bat_dau'] && $lop['ngay_bat_dau'] < date('Y-m-d')
-                ? '<div class="alert err">Lớp đã qua ngày khai giảng (' . e(fmt_date($lop['ngay_bat_dau'])) . ') mà chưa đủ sĩ số. Hãy dời khai giảng hoặc hủy lớp để giải phóng phòng và giáo viên.</div>' : '')
+                ? '<div class="alert err">Lớp đã qua ngày khai giảng (' . e(fmt_date($lop['ngay_bat_dau'])) . ') mà chưa đủ sĩ số.</div>' : '')
             . '<p class="note">' . e($lop['ten_khoa'])
             . ' · Giáo viên: ' . e($lop['ten_gv'] ?? 'chưa phân công')
             . ($lop['ca_hoc'] ? ' · Lịch: ' . e(thu_text($lop['thu_hoc']) . ' · ' . ca_label((int)$lop['ca_hoc']) . ' · ' . ($lop['ten_phong'] ?? '')) : '')
@@ -515,11 +532,9 @@ if ($xem = get_int('xem')) {
             . ($lop['ly_do_huy'] ? ' · Lý do hủy: ' . e($lop['ly_do_huy']) : '') . '</p>'
             . '<p class="note">Ngày lập danh sách: ' . date('d/m/Y') . ' · Sĩ số ' . count($active) . '/' . (int)$lop['si_so_toi_da']
             . ' (tối thiểu ' . (int)$lop['si_so_toi_thieu'] . ')</p>'
-            . ($owed ? '<div class="alert err">Lớp đang thiếu <b>' . $owed . '/' . (int)$lop['so_buoi'] . '</b> buổi so với khóa học (buổi đã hủy chưa xếp bù). Giáo viên xếp buổi bù ở trang Đổi lịch & học bù.</div>' : '')
-            . ($late ? '<div class="alert err">Buổi quá hạn chốt điểm danh (23:00 ngày học): '
-                . implode(' ', array_map(fn($b) => '<span style="white-space:nowrap">' . e(session_text($b)) . ' '
-                    . action_button('extend', ['buoi' => $b['id']], 'Cho phép chốt bù', 'btn sm ghost', 'Cho giáo viên chốt điểm danh buổi ' . session_text($b) . ' đến 23:00 hôm nay?') . '</span>', $late))
-                . '</div>' : '')
+            . ($owed ? '<div class="alert err">Lớp đang thiếu <b>' . $owed . '/' . (int)$lop['so_buoi'] . '</b> buổi so với khóa học.</div>' : '')
+            . ($late ? '<div class="alert err">Buổi quá hạn chưa chốt điểm danh: '
+                . e(implode(', ', array_map('session_text', $late))) . '.</div>' : '')
             . table(['#', 'Mã', 'Họ tên', 'Ngày sinh', 'Điện thoại', 'Vào lớp từ', ''], array_map(function ($r, $i) use ($xem, $open) {
                 return [$i + 1, e($r['ma']), e($r['ho_ten']), e(fmt_date($r['ngay_sinh'])), e(fmt_phone($r['dien_thoai'])), e(fmt_date($r['ngay_hieu_luc'])),
                     $open ? '<a class="btn sm ghost" href="' . e(url('admin/xeplop.php?dk=' . $r['id'])) . '">Chuyển lớp</a> '
@@ -543,16 +558,19 @@ if ($xem = get_int('xem')) {
 
 /* ================= DANH SÁCH LỚP ================= */
 $where = ['1=1']; $params = [];
+// Lọc theo ô tìm kiếm và trạng thái, phân trang
 if ($q = get_str('q_lop')) { $where[] = '(l.ma LIKE ? OR l.ten LIKE ? OR g.ho_ten LIKE ?)'; array_push($params, like($q), like($q), like($q)); }
 if (($tt = get_str('tt_lop')) && in_labels('lop', $tt)) { $where[] = 'l.trang_thai = ?'; $params[] = $tt; }
 $from = 'FROM lop_hoc l JOIN khoa_hoc k ON k.id = l.khoa_hoc_id LEFT JOIN giao_vien g ON g.id = l.giao_vien_id WHERE ' . implode(' AND ', $where);
 $total = (int)q_val("SELECT COUNT(*) $from", $params);
 [$off, $pager] = paginate($total, 'p_lop');
+// Các lớp trong trang hiện tại kèm sĩ số; lớp chờ khai giảng / đang học xếp trước
 $rows = q_all("SELECT l.*, k.ten ten_khoa, g.ho_ten ten_gv, (SELECT ten FROM phong_hoc WHERE id = l.phong_hoc_id) ten_phong,
                       (SELECT COUNT(*) FROM dang_ky d WHERE d.lop_hoc_id = l.id AND d.trang_thai = 'hieu_luc') si_so
                $from ORDER BY FIELD(l.trang_thai, 'cho_lich', 'dang_hoc', 'ket_thuc', 'da_huy'), l.ma DESC
                LIMIT " . PER_PAGE . " OFFSET $off", $params);
 
+// Bảng danh sách lớp, đánh dấu lớp chưa đủ sĩ số hoặc quá ngày khai giảng
 echo panel('Danh sách lớp',
     filter_bar('lop', LABELS['lop'], 'Mã lớp, tên lớp, giáo viên...', 'Thêm lớp', '?form=new')
     . table(['Mã lớp', 'Tên lớp', 'Khóa học', 'Giáo viên', 'Lịch học', 'Sĩ số', 'Bắt đầu', 'Trạng thái', 'Thao tác'], array_map(function ($r) {

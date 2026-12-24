@@ -14,14 +14,17 @@ if (PHP_SAPI !== 'cli') exit('Chạy bằng dòng lệnh.');
 define('APP_ROOT', dirname(__DIR__));
 require APP_ROOT . '/config/config.php';
 date_default_timezone_set(APP_TZ);
+// Cố định bộ sinh số ngẫu nhiên để lần chạy nào cũng ra cùng dữ liệu
 mt_srand(2026);
 
+// Kết nối MySQL, tạo lại CSDL từ schema.sql, đặt múi giờ Việt Nam
 $pdo = new PDO('mysql:host=' . DB_HOST . ';port=' . DB_PORT . ';charset=utf8mb4', DB_USER, DB_PASS,
     [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
 $pdo->exec(file_get_contents(__DIR__ . '/schema.sql'));
 $pdo->exec('USE ' . DB_NAME);
 $pdo->exec("SET time_zone = '+07:00'");
 
+// Thêm một dòng vào bảng, trả về id vừa tạo
 function ins(string $table, array $row): int
 {
     global $pdo;
@@ -30,6 +33,7 @@ function ins(string $table, array $row): int
         ->execute(array_values($row));
     return (int)$pdo->lastInsertId();
 }
+// Hàm phụ: chọn ngẫu nhiên một phần tử / đúng với xác suất p / làm tròn band 1–9 bước 0.5 / ghép ngày giờ
 function pick(array $a) { return $a[mt_rand(0, count($a) - 1)]; }
 function chance(float $p): bool { return mt_rand() / mt_getrandmax() < $p; }
 function band(float $x): float { return max(1.0, min(9.0, round($x * 2) / 2)); }
@@ -222,11 +226,13 @@ $HW_GT = [
 
 /* ---------- Người dùng ---------- */
 $HO = ['Nguyễn', 'Trần', 'Lê', 'Phạm', 'Hoàng', 'Huỳnh', 'Phan', 'Vũ', 'Võ', 'Đặng', 'Bùi', 'Đỗ', 'Hồ', 'Ngô', 'Dương', 'Lý', 'Đinh', 'Trịnh', 'Mai', 'Tạ'];
+// Họ, tên đệm, tên để sinh họ tên ngẫu nhiên không trùng
 $DEM_NAM = ['Văn', 'Minh', 'Đức', 'Quốc', 'Gia', 'Hoàng', 'Thanh', 'Tuấn', 'Hữu', 'Nhật'];
 $DEM_NU = ['Thị', 'Ngọc', 'Thu', 'Phương', 'Thanh', 'Minh', 'Khánh', 'Bảo', 'Hà', 'Diệu'];
 $TEN_NAM = ['An', 'Bình', 'Cường', 'Dũng', 'Huy', 'Khang', 'Khoa', 'Long', 'Nam', 'Phúc', 'Quân', 'Sơn', 'Thắng', 'Trung', 'Vinh', 'Hiếu', 'Đạt', 'Kiên', 'Tùng', 'Lâm'];
 $TEN_NU = ['Anh', 'Chi', 'Giang', 'Hà', 'Hân', 'Hương', 'Lan', 'Linh', 'Mai', 'My', 'Ngân', 'Nhi', 'Oanh', 'Quỳnh', 'Thảo', 'Trang', 'Uyên', 'Vy', 'Yến', 'Hạnh'];
 $usedNames = [];
+// Sinh họ tên ngẫu nhiên (không trùng) kèm giới tính
 function person(): array
 {
     global $HO, $DEM_NAM, $DEM_NU, $TEN_NAM, $TEN_NU, $usedNames;
@@ -238,6 +244,7 @@ function person(): array
     return [$name, $male];
 }
 $usedPhones = [];
+// Sinh số điện thoại di động không trùng
 function phone(): string
 {
     global $usedPhones;
@@ -260,6 +267,7 @@ function viet_ascii(string $s): string
     }
     return strtr($s, $map);
 }
+// Chuỗi chữ thường không dấu, không khoảng trắng (dùng làm tên đăng nhập)
 function ascii_slug(string $s): string
 {
     return strtolower(preg_replace('/[^a-z0-9]/i', '', viet_ascii($s)));
@@ -268,9 +276,11 @@ function ascii_slug(string $s): string
 $PW = '1234';   // mật khẩu thử trên máy phát triển, dễ nhớ; KHÔNG dùng cho máy chủ thật
 $HASH = password_hash($PW, PASSWORD_DEFAULT);
 
+// Tài khoản quản trị viên
 $adminId = ins('tai_khoan', ['ten_dang_nhap' => 'admin', 'mat_khau' => $HASH, 'ho_ten' => 'Nguyễn Thị Kim Oanh', 'vai_tro' => 'admin',
     'created_at' => '2026-05-20 09:00:00', 'dang_nhap_cuoi' => date('Y-m-d H:i:s', strtotime('-2 hours'))]);
 $logs = [];
+// Gom nhật ký vào $logs, ghi vào CSDL ở cuối script
 function log_at(string $t, ?array $acc, string $act, ?string $obj = null, ?string $detail = null): void
 {
     global $logs;
@@ -320,6 +330,7 @@ foreach ([['P.201', 20], ['P.305', 15], ['P.102', 25], ['P.103', 18]] as [$ten, 
 /* ---------- Học sinh ---------- */
 $HS = [];   // key => [id, acc, name, base]
 $nextHs = 301;
+// Tạo một học sinh + tài khoản; $base là trình độ gốc dùng để sinh điểm
 function student(string $created, string $kind, float $base): string
 {
     global $HS, $nextHs, $HASH, $ADMIN;
@@ -369,6 +380,7 @@ foreach ($CLASSES as $ma => [$ten, $kh, $gv, $ph, $ca, $thu, $start, $min, $grp]
 
 // Danh sách học viên theo lớp: [user, ngày vào lớp]
 $roster = [];
+// Tạo n học sinh mới cho một lớp
 function add_students(string $lop, int $n, string $kind, float $base, ?string $join = null): array
 {
     global $L, $roster;
@@ -397,6 +409,7 @@ add_students('L-101', 1, 'teen', 4.5, '2026-10-19');
 $S = [];   // lớp => list buổi [id, ngay, held, ...]
 $nowTs = time();
 $idx = [];
+// Mỗi lớp: tạo các buổi theo ngày đã lập, gán nội dung theo kỹ năng; buổi đã kết thúc là đã học (đã chốt điểm danh); cập nhật trạng thái lớp
 foreach ($L as $ma => &$c) {
     [$s0, $e0] = CA[$c['ca']];
     $pool = $c['grp'] === 'IELTS'
@@ -406,7 +419,8 @@ foreach ($L as $ma => &$c) {
     $ptr = array_fill_keys(array_keys($src), $ma === 'L-102' || $ma === 'L-301' ? 2 : 0);
     foreach ($c['dates'] as $k => $d) {
         $n = $k + 1;
-        if ($n === 1) { $topic = [$c['grp'] === 'IELTS' ? 'Kiểm tra đầu vào & giới thiệu khóa học' : 'Làm quen, kiểm tra đầu vào', null, null, null]; $skill = '-'; }
+        // Buổi 1 là buổi học luôn (không có kiểm tra đầu vào)
+        if ($n === 1) { $topic = [$c['grp'] === 'IELTS' ? 'Speaking Part 1: giới thiệu bản thân & đặt mục tiêu band' : 'Nói: chào hỏi, giới thiệu bản thân', null, null, null]; $skill = '-'; }
         elseif ($c['grp'] === 'IELTS' && $n % 9 === 0) { $topic = [$MOCK[0], $MOCK[0], $MOCK[1], $MOCK[2]]; $skill = 'MOCK'; }
         elseif ($n === count($c['dates'])) { $topic = ['Kiểm tra cuối khóa', null, null, null]; $skill = '-'; }
         else {
@@ -456,6 +470,7 @@ if ($cancel !== null) {
 
 /* ---------- Đăng ký lớp ---------- */
 $DK = [];   // [lop][user] => [id, from, to]
+// Ngày sau buổi cuối của lớp (ngày kết thúc đăng ký)
 $endOf = fn(string $lop) => date('Y-m-d', strtotime(end($S[$lop])['ngay'] . ' +1 day'));
 foreach ($roster as $lop => $list) {
     foreach ($list as [$u, $join]) {
@@ -508,6 +523,7 @@ log_at('2026-12-02 08:15:00', $ADMIN, 'Khóa tài khoản', array_column($roster
 $activeOn = fn(string $lop, string $u, string $d) => $DK[$lop][$u]['from'] <= $d && ($DK[$lop][$u]['to'] === null || $DK[$lop][$u]['to'] > $d);
 
 /* ---------- Điểm danh, bài giảng ---------- */
+// Mỗi buổi đã học: điểm danh học sinh có trong lớp vào ngày đó, gửi bài giảng kèm đường dẫn tài liệu
 $ddStmt = $pdo->prepare('INSERT INTO diem_danh (buoi_hoc_id, dang_ky_id, trang_thai, ghi_chu, nguoi_ghi_id, updated_at) VALUES (?,?,?,?,?,?)');
 foreach ($S as $lop => $list) {
     $gv = $GV[$L[$lop]['gv']];
@@ -549,7 +565,9 @@ function make_pdf(array $lines): string
     foreach ($off as $o) $pdf .= sprintf("%010d 00000 n \n", $o);
     return $pdf . "trailer\n<< /Size " . (count($objs) + 1) . " /Root 1 0 R >>\nstartxref\n$x\n%%EOF";
 }
+// Xóa tệp bài nộp / bài giảng cũ trong uploads/
 foreach (glob(APP_ROOT . '/uploads/*') as $f) if (preg_match('/^[0-9a-f]{32}\.(pdf|docx?|pptx?|zip)$/', basename($f))) unlink($f);
+// Câu mẫu cho bài nộp và nhận xét mẫu của giáo viên
 $SENT = ['In my opinion, this issue has both benefits and drawbacks.', 'Firstly, it is clear that the figures changed significantly over the period.',
     'Secondly, many people argue that the government should take action.', 'For example, in my country, more young people now use public transport.',
     'However, there are also some disadvantages that should be considered.', 'Overall, the most noticeable trend is the steady increase in the first category.',
@@ -558,6 +576,7 @@ $FEED_GOOD = ['Bố cục rõ ràng, overview tốt. Chú ý dùng đa dạng c�
     'Bài tốt, ít lỗi ngữ pháp. Có thể nâng điểm bằng từ vựng học thuật hơn.', 'Đáp ứng đủ yêu cầu đề, câu phức dùng chính xác.'];
 $FEED_MID = ['Thiếu overview, cần nêu xu hướng chính ngay sau mở bài.', 'Còn lỗi chia động từ và mạo từ; đọc lại trước khi nộp.',
     'Bài dưới số từ tối thiểu, cần phát triển ý dài hơn.', 'Quan điểm chưa rõ ở mở bài; mỗi đoạn thân bài chỉ nên có 1 ý chính.'];
+// Mỗi lớp: giao bài tập theo buổi, sinh bài nộp (đúng hạn / muộn / không nộp), chấm điểm và nhận xét
 $hwNo = 0;
 foreach ($S as $lop => $list) {
     $c = $L[$lop]; $gv = $GV[$c['gv']];
@@ -602,22 +621,21 @@ foreach ($S as $lop => $list) {
 }
 
 /* ---------- Kiểm tra định kỳ ---------- */
+// Mỗi lớp: đợt kiểm tra giữa kỳ và cuối khóa (công bố sau 2 ngày, chưa tới thì còn nháp), điểm 4 kỹ năng quanh trình độ gốc của học sinh
 $kqStmt = $pdo->prepare('INSERT INTO ket_qua (dot_kiem_tra_id, dang_ky_id, nghe, noi, doc, viet, nhan_xet, nguoi_nhap_id, updated_at) VALUES (?,?,?,?,?,?,?,?,?)');
 $CMT = ['Cần luyện thêm Writing Task 2', 'Phát âm tốt, cần mở rộng ý khi nói', 'Đọc hiểu tốt, lưu ý quản lý thời gian', 'Nghe còn yếu dạng Map',
     'Tiến bộ rõ so với đầu khóa', 'Từ vựng còn hạn chế, nên học theo chủ đề', null, null];
 foreach ($S as $lop => $list) {
     $c = $L[$lop]; $gv = $GV[$c['gv']];
     $valid = array_values(array_filter($list, fn($b) => empty($b['cancelled'])));
-    $tests = [['Kiểm tra đầu vào', $valid[0], 0.0]];
-    $mid = $valid[intdiv(count($valid), 2)];
-    $tests[] = ['Kiểm tra giữa kỳ', $mid, 0.5];
+    $tests = [['Kiểm tra giữa kỳ', $valid[intdiv(count($valid), 2)], 0.5]];
     $tests[] = ['Kiểm tra cuối khóa', end($valid), 1.0];
     foreach ($tests as [$ten, $b, $gain]) {
         if (!$b['held']) continue;
         $pub = date('Y-m-d H:i:s', strtotime($b['ngay'] . ' +2 days 21:00'));
         $published = strtotime($pub) < $nowTs;
         $id = ins('dot_kiem_tra', ['lop_hoc_id' => $c['id'], 'ten' => $ten, 'ngay' => $b['ngay'], 'trang_thai' => $published ? 'cong_bo' : 'nhap',
-            'cong_bo_luc' => $published ? $pub : null, 'created_by' => $gv['acc']['id'], 'created_at' => at($b['ngay'], '08:00')]);
+            'cong_bo_luc' => $published ? $pub : null, 'cong_bo_boi' => $published ? $gv['acc']['id'] : null, 'created_by' => $gv['acc']['id'], 'created_at' => at($b['ngay'], '08:00')]);
         foreach ($DK[$lop] as $u => $dk) {
             if (!$activeOn($lop, $u, $b['ngay'])) continue;
             $base = $HS[$u]['base'] + $gain;
@@ -647,6 +665,7 @@ ins('de_nghi', ['tai_khoan_id' => $HS[$u401[0]]['acc']['id'], 'loai' => 'chuyen_
     'phan_hoi' => 'L-402 là trình độ A2, thấp hơn lớp hiện tại. Trung tâm sẽ báo khi mở lớp B1 buổi chiều.', 'created_at' => '2026-11-19 22:10:00']);
 
 /* ---------- Nhật ký đăng nhập gần đây ---------- */
+// Nhật ký đăng nhập 7 ngày gần nhất rồi ghi toàn bộ nhật ký
 $accs = array_merge([$ADMIN], array_column($GV, 'acc'), array_column($HS, 'acc'));
 for ($d = 6; $d >= 0; $d--) {
     foreach ($accs as $a) if (chance($a === $ADMIN ? 1 : 0.35)) {
@@ -660,6 +679,7 @@ $lg = $pdo->prepare('INSERT INTO nhat_ky (thoi_gian, tai_khoan_id, ten_dang_nhap
 foreach ($logs as $r) $lg->execute([...$r, '127.0.0.1']);
 
 /* ---------- Mật khẩu ---------- */
+// Ghi danh sách tài khoản thử ra database/tai_khoan_thu.txt
 $txt = "Tài khoản dữ liệu chạy thật (tạo bởi database/du_lieu_thuc.php lúc $NOW)\n"
     . "Mật khẩu chung cho mọi tài khoản dưới đây: $PW\n(Tệp chỉ dùng trên máy phát triển; KHÔNG đưa lên git / máy chủ.)\n\n"
     . "Quản trị viên: admin\n\nGiáo viên:\n";
@@ -668,6 +688,7 @@ $txt .= "\nHọc sinh:\n";
 foreach ($roster as $lop => $list) foreach ($list as [$u]) $txt .= "  $u  –  {$HS[$u]['name']}  ($lop)\n";
 file_put_contents(__DIR__ . '/tai_khoan_thu.txt', $txt);
 
+// In tổng kết số dòng đã tạo
 $cnt = fn($t) => $pdo->query("SELECT COUNT(*) FROM $t")->fetchColumn();
 echo "Xong. Giáo viên {$cnt('giao_vien')}, học sinh {$cnt('hoc_sinh')}, lớp {$cnt('lop_hoc')}, buổi {$cnt('buoi_hoc')}, điểm danh {$cnt('diem_danh')}, "
    . "bài giảng {$cnt('bai_giang')}, bài tập {$cnt('bai_tap')}, bài nộp {$cnt('bai_nop')}, kết quả {$cnt('ket_qua')}, đề nghị {$cnt('de_nghi')}, nhật ký {$cnt('nhat_ky')}.\n"

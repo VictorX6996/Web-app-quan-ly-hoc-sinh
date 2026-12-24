@@ -3,15 +3,18 @@
 // Lưu nháp được thiếu điểm; công bố cần đủ 4 kỹ năng cho mọi học sinh, và chỉ khi đã tới ngày kiểm tra.
 // Sau công bố không sửa được; cần sửa thì quản trị viên mở lại đợt (ghi nhật ký). Lớp đã kết thúc chỉ xem.
 require dirname(__DIR__) . '/includes/bootstrap.php';
+// Chỉ giáo viên được vào
 $u = require_role('giaovien');
 $gv = (int)$u['giao_vien_id'];
 
+// Bốn kỹ năng được chấm
 const SKILLS = ['nghe' => 'Nghe', 'noi' => 'Nói', 'doc' => 'Đọc', 'viet' => 'Viết'];
 
 // Lớp đang mở (nhập điểm) và lớp đã kết thúc (chỉ xem)
 $classes = array_column(q_all("SELECT id, CONCAT(ma, ' · ', ten, IF(trang_thai = 'ket_thuc', ' (đã kết thúc)', '')) t FROM lop_hoc
                                WHERE giao_vien_id = ? AND trang_thai IN ('cho_lich','dang_hoc','ket_thuc')
                                ORDER BY trang_thai = 'ket_thuc', ma", [$gv]), 't', 'id');
+// Lớp đang xem (mặc định lớp đầu tiên); lớp đã kết thúc thì chỉ xem
 $lopId = get_int('lop') ?? post_int('lop') ?? (array_key_first($classes) ?: null);
 $lop = $lopId && isset($classes[$lopId]) ? q_one('SELECT * FROM lop_hoc WHERE id = ?', [$lopId]) : null;
 $readonly = $lop && $lop['trang_thai'] === 'ket_thuc';
@@ -30,7 +33,7 @@ function my_test(?int $id, int $lopId): ?array
 function test_roster(int $lopId, array $dot): array
 {
     $ngay = $dot['ngay'] ?: substr($dot['created_at'], 0, 10);
-    return q_all("SELECT d.id dk_id, h.ma, h.ho_ten, d.trang_thai FROM dang_ky d JOIN hoc_sinh h ON h.id = d.hoc_sinh_id
+    return q_all("SELECT d.id dk_id, h.id hs_id, h.ma, h.ho_ten, d.trang_thai FROM dang_ky d JOIN hoc_sinh h ON h.id = d.hoc_sinh_id
                   WHERE d.lop_hoc_id = ? AND ((d.ngay_hieu_luc <= ? AND (d.ngay_ket_thuc IS NULL OR d.ngay_ket_thuc > ?))
                                               OR d.id IN (SELECT dang_ky_id FROM ket_qua WHERE dot_kiem_tra_id = ?))
                   ORDER BY h.ho_ten", [$lopId, $ngay, $ngay, $dot['id']]);
@@ -46,6 +49,7 @@ function parse_score(mixed $v): float|null|false
     return ($f >= 1 && $f <= 9 && fmod($f * 2, 1.0) == 0.0) ? $f : false;
 }
 
+// Xử lý các thao tác gửi lên: chỉ với lớp mình phụ trách và lớp chưa kết thúc
 if (is_post()) {
     csrf_check();
     if (!$lop) { flash('err', 'Lớp không thuộc phạm vi bạn phụ trách.'); redirect('giaovien/diem.php'); }
@@ -53,6 +57,7 @@ if (is_post()) {
     $back = 'giaovien/diem.php?lop=' . $lop['id'];
     if ($readonly) { flash('err', 'Lớp đã kết thúc, chỉ xem được kết quả.'); redirect($back); }
 
+    // Tạo đợt kiểm tra mới (tên không trùng trong lớp)
     if ($action === 'new_test') {
         $ten = post_str('ten', 100);
         $ngay = post_str('ngay', 10);
@@ -76,10 +81,12 @@ if (is_post()) {
         redirect($back);
     }
 
+    // Các thao tác còn lại cần một đợt chưa công bố
     $dot = my_test(post_int('dot'), (int)$lop['id']);
     if (!$dot) { flash('err', 'Không tìm thấy đợt kiểm tra.'); redirect($back); }
     if ($dot['trang_thai'] === 'cong_bo') { flash('err', 'Kết quả đã công bố, không sửa được.'); redirect("$back&dot={$dot['id']}"); }
 
+    // Xóa đợt kiểm tra còn là bản nháp
     if ($action === 'delete_test') {
         q('DELETE FROM dot_kiem_tra WHERE id = ?', [$dot['id']]);
         write_log('Xóa đợt kiểm tra (nháp)', $lop['ma'], $dot['ten']);
@@ -87,6 +94,7 @@ if (is_post()) {
         redirect($back);
     }
 
+    // Lưu nháp / công bố: đọc điểm 4 kỹ năng và nhận xét của từng học sinh, đếm học sinh còn thiếu điểm
     if (in_array($action, ['save', 'publish'], true)) {
         $publish = $action === 'publish';
         $roster = test_roster((int)$lop['id'], $dot);
@@ -105,11 +113,13 @@ if (is_post()) {
             if (in_array(null, array_intersect_key($vals, SKILLS), true)) $incomplete++;
             $data[$r['dk_id']] = $vals;
         }
+        // Điều kiện công bố: đủ điểm, có học sinh, đã tới ngày kiểm tra
         if ($publish && $incomplete) $errors[] = "Công bố cần đủ 4 kỹ năng cho mọi học sinh có trong lớp vào ngày kiểm tra (còn $incomplete học sinh thiếu điểm).";
         if ($publish && !$roster) $errors[] = 'Đợt kiểm tra chưa có học sinh.';
         if ($publish && $dot['ngay'] && $dot['ngay'] > date('Y-m-d')) $errors[] = 'Chưa tới ngày kiểm tra (' . fmt_date($dot['ngay']) . '), chưa công bố được.';
 
         if (!$errors) {
+            // Lưu trong một giao dịch: dòng trống thì xóa, còn lại thêm hoặc cập nhật; công bố thì khóa đợt
             tx(function () use ($data, $dot, $u, $publish) {
                 foreach ($data as $dk => $v) {
                     $empty = !array_filter(array_intersect_key($v, SKILLS), fn($x) => $x !== null) && $v['nhan_xet'] === '';
@@ -119,7 +129,7 @@ if (is_post()) {
                                                nhan_xet = VALUES(nhan_xet), nguoi_nhap_id = VALUES(nguoi_nhap_id)',
                         [$dot['id'], $dk, $v['nghe'], $v['noi'], $v['doc'], $v['viet'], $v['nhan_xet'] ?: null, $u['id']]);
                 }
-                if ($publish) q("UPDATE dot_kiem_tra SET trang_thai = 'cong_bo', cong_bo_luc = NOW() WHERE id = ?", [$dot['id']]);
+                if ($publish) q("UPDATE dot_kiem_tra SET trang_thai = 'cong_bo', cong_bo_luc = NOW(), cong_bo_boi = ? WHERE id = ?", [$u['id'], $dot['id']]);
             });
             write_log($publish ? 'Công bố kết quả' : 'Lưu nháp điểm', $lop['ma'], $dot['ten']);
             flash('ok', $publish ? "Đã công bố kết quả \"{$dot['ten']}\". Học sinh đã xem được điểm." : 'Đã lưu nháp.');
@@ -128,8 +138,9 @@ if (is_post()) {
     }
 }
 
+// Hiển thị trang
 render_header('Kết quả học tập', 'giaovien/diem.php');
-echo page_head('Kết quả học tập', 'Thang 1.0–9.0. Lưu nháp được thiếu điểm; công bố cần đủ 4 kỹ năng.');
+echo page_head('Kết quả học tập');
 
 if (!$lop) {
     echo panel('Chưa có lớp', '<p class="empty">Bạn chưa phụ trách lớp nào đang mở.</p>');
@@ -137,6 +148,7 @@ if (!$lop) {
     exit;
 }
 
+// Các đợt kiểm tra của lớp (mới nhất trước); đợt đang xem
 $tests = q_all("SELECT t.*, (SELECT COUNT(*) FROM ket_qua k WHERE k.dot_kiem_tra_id = t.id) so_diem FROM dot_kiem_tra t
                 WHERE t.lop_hoc_id = ? ORDER BY COALESCE(t.ngay, t.created_at) DESC, t.id DESC", [$lop['id']]);
 $dot = my_test(get_int('dot') ?? post_int('dot') ?? ($tests[0]['id'] ?? null), (int)$lop['id']);
@@ -153,6 +165,16 @@ if ($tests) {
 }
 echo '</form>';
 
+// Danh sách học sinh của lớp (theo hàng dọc): nhấn tên để xem quá trình học
+$students = q_all("SELECT h.id, h.ma, h.ho_ten, MAX(d.trang_thai = 'hieu_luc') con_hoc FROM dang_ky d JOIN hoc_sinh h ON h.id = d.hoc_sinh_id
+                   WHERE d.lop_hoc_id = ? AND d.trang_thai <> 'da_huy' GROUP BY h.id ORDER BY con_hoc DESC, h.ho_ten", [$lop['id']]);
+$stt = 0;
+echo panel('Danh sách học sinh', table(['#', 'Họ tên', 'Mã học sinh', 'Trạng thái'], array_map(function ($s) use ($lop, &$stt) {
+    return [++$stt, '<a class="bt-link" href="' . e(url('giaovien/hocsinh.php?lop=' . $lop['id'] . '&hs=' . $s['id'])) . '"><b>' . e($s['ho_ten']) . '</b></a>',
+        e($s['ma']), $s['con_hoc'] ? tag('Đang học', 'g') : tag('Đã rời lớp')];
+}, $students), 'Lớp chưa có học sinh.'));
+
+// Bảng điểm của đợt: lấy điểm đã lưu (hoặc vừa gửi lên khi có lỗi)
 if ($dot) {
     $roster = test_roster((int)$lop['id'], $dot);
     $saved = [];
@@ -162,8 +184,9 @@ if ($dot) {
 
     $rows = [];
     foreach ($roster as $r) {
+        // Mỗi học sinh: 4 ô điểm (hoặc chữ khi đã công bố), điểm trung bình, nhận xét
         $src = $posted !== null ? (array)($posted[$r['dk_id']] ?? []) : ($saved[$r['dk_id']] ?? []);
-        $cells = [e($r['ho_ten']) . ($r['trang_thai'] !== 'hieu_luc' ? ' ' . tag(label('dk', $r['trang_thai'])) : '')];
+        $cells = ['<a class="bt-link" href="' . e(url('giaovien/hocsinh.php?lop=' . $lop['id'] . '&hs=' . $r['hs_id'])) . '" title="Xem quá trình học">' . e($r['ho_ten']) . '</a>' . ($r['trang_thai'] !== 'hieu_luc' ? ' ' . tag(label('dk', $r['trang_thai'])) : '')];
         $nums = [];
         foreach (SKILLS as $k => $label) {
             $val = isset($src[$k]) && $src[$k] !== '' && $src[$k] !== null ? (string)$src[$k] : '';
@@ -171,17 +194,18 @@ if ($dot) {
             $cells[] = $locked ? e($val ?: '—')
                 : '<input type="number" min="1" max="9" step="0.5" name="d[' . e($r['dk_id']) . '][' . $k . ']" value="' . e($val) . '" aria-label="' . e("$label – {$r['ho_ten']}") . '" data-score>';
         }
-        $cells[] = '<b data-avg>' . (count($nums) === 4 ? number_format(array_sum($nums) / 4, 1) : '—') . '</b>';
+        $cells[] = '<b data-avg>' . (count($nums) === 4 ? number_format(floor(array_sum($nums) / 2 + 0.5) / 2, 1) : '—') . '</b>';
         $nx = (string)($src['nhan_xet'] ?? '');
         $cells[] = $locked ? e($nx ?: '—') : '<input name="d[' . e($r['dk_id']) . '][nhan_xet]" value="' . e($nx) . '" maxlength="500" aria-label="Nhận xét ' . e($r['ho_ten']) . '">';
         $rows[] = $cells;
     }
 
+    // Đã công bố / lớp đã kết thúc: chỉ xem; còn lại: form với nút Lưu nháp, Công bố, Xóa bản nháp
     $head = ['Học sinh', 'Nghe', 'Nói', 'Đọc', 'Viết', 'Trung bình', 'Nhận xét'];
     $title = "{$lop['ten']} · {$dot['ten']}" . ($dot['ngay'] ? ' · ' . fmt_date($dot['ngay']) : '');
     if ($locked) {
         echo panel($title, '<div class="alert info">Đã công bố lúc ' . e(fmt_date($dot['cong_bo_luc'], 'H:i d/m/Y'))
-            . '. Kết quả đã công bố không sửa được; nếu cần sửa sai sót, đề nghị quản trị viên mở lại đợt này.</div>' . table($head, $rows));
+            . '.</div>' . table($head, $rows));
     } elseif ($readonly) {
         echo panel($title, '<div class="alert info">Lớp đã kết thúc; đợt này chưa công bố.</div>' . table($head, $rows));
     } else {
@@ -194,6 +218,7 @@ if ($dot) {
     }
 }
 
+// Form tạo đợt kiểm tra mới (ngày nằm trong thời gian học của lớp)
 if (!$readonly) echo panel('Tạo đợt kiểm tra mới', '<form method="post" class="tools" style="margin:0;align-items:flex-end" novalidate>' . csrf_field()
     . '<input type="hidden" name="action" value="new_test"><input type="hidden" name="lop" value="' . e($lop['id']) . '">'
     . '<div><label for="t_ten">Tên đợt</label><input id="t_ten" name="ten" placeholder="Kiểm tra giữa kỳ" maxlength="100" required></div>'
@@ -202,10 +227,10 @@ if (!$readonly) echo panel('Tạo đợt kiểm tra mới', '<form method="post"
     . '<button class="btn" type="submit">Tạo đợt</button></form>');
 ?>
 <script>
-// Tính trung bình ngay khi nhập
+// Tính band tổng ngay khi nhập: trung bình 4 kỹ năng làm tròn tới 0.5 theo quy tắc IELTS
 document.querySelectorAll('[data-score]').forEach(i => i.addEventListener('input', () => {
   const tr = i.closest('tr'), v = [...tr.querySelectorAll('[data-score]')].map(x => parseFloat(x.value));
-  tr.querySelector('[data-avg]').textContent = v.some(isNaN) ? '—' : (v.reduce((a, b) => a + b) / 4).toFixed(1);
+  tr.querySelector('[data-avg]').textContent = v.some(isNaN) ? '—' : (Math.floor(v.reduce((a, b) => a + b) / 2 + 0.5) / 2).toFixed(1);
 }));
 </script>
 <?php

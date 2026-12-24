@@ -4,22 +4,27 @@
 // Thông tin định danh và học vụ (mã, họ tên, ngày sinh, trạng thái) do trung tâm quản lý: chỉ quản trị viên sửa được,
 // để không làm sai danh sách lớp, điểm danh, kết quả học tập. Quản trị viên không có hồ sơ riêng, tự sửa được tên hiển thị.
 require __DIR__ . '/includes/bootstrap.php';
+// Mọi tài khoản đã đăng nhập đều vào được
 $u = require_login();
 $role = $u['vai_tro'];
 
+// Tài khoản và hồ sơ học sinh / giáo viên (quản trị viên không có hồ sơ)
 $acc = q_one('SELECT * FROM tai_khoan WHERE id = ?', [$u['id']]);
 $prof = $role === 'hocsinh' ? q_one('SELECT * FROM hoc_sinh WHERE id = ?', [$u['hoc_sinh_id']])
       : ($role === 'giaovien' ? q_one('SELECT * FROM giao_vien WHERE id = ?', [$u['giao_vien_id']]) : null);
 
+// ?sua=1: mở form sửa
 $editing = get_str('sua') === '1';
 $errors = [];
 $old = [];
 
+// Lưu thông tin; $changes ghi lại các mục đã đổi để ghi nhật ký
 if (is_post() && post_str('action') === 'save') {
     csrf_check();
     $editing = true;
     $changes = [];
     if ($role === 'admin') {
+        // Quản trị viên: chỉ sửa họ tên hiển thị
         $old['ho_ten'] = preg_replace('/\s+/u', ' ', post_str('ho_ten', 100));
         if ($old['ho_ten'] === '') $errors['ho_ten'] = 'Họ tên không được để trống.';
         if (!$errors) {
@@ -27,6 +32,7 @@ if (is_post() && post_str('action') === 'save') {
             q('UPDATE tai_khoan SET ho_ten = ? WHERE id = ?', [$old['ho_ten'], $acc['id']]);
         }
     } else {
+        // Học sinh / giáo viên: điện thoại, email; học sinh thêm người liên hệ, giáo viên thêm chuyên môn
         $old = ['dien_thoai' => post_str('dien_thoai', 20), 'email' => post_str('email', 120)];
         $phone = normalize_phone($old['dien_thoai']);
         if (!$phone) $errors['dien_thoai'] = 'Số điện thoại phải có 10–11 chữ số, bắt đầu bằng 0.';
@@ -42,6 +48,7 @@ if (is_post() && post_str('action') === 'save') {
             $new['chuyen_mon'] = $old['chuyen_mon'] ?: null;
         }
         if (!$errors) {
+            // So với dữ liệu cũ để biết mục nào đổi, rồi cập nhật hồ sơ
             $names = ['dien_thoai' => 'điện thoại', 'email' => 'email', 'nguoi_lien_he' => 'người liên hệ', 'sdt_lien_he' => 'SĐT liên hệ', 'chuyen_mon' => 'chuyên môn'];
             foreach ($new as $k => $v) if ((string)$v !== (string)$prof[$k]) $changes[] = $names[$k];
             $table = $role === 'hocsinh' ? 'hoc_sinh' : 'giao_vien';
@@ -50,19 +57,22 @@ if (is_post() && post_str('action') === 'save') {
         }
     }
     if (!$errors) {
+        // Ghi nhật ký nếu có thay đổi, báo kết quả rồi quay lại trang xem
         if ($changes) write_log('Cập nhật hồ sơ cá nhân', $acc['ten_dang_nhap'], 'Sửa ' . implode(', ', $changes));
         flash('ok', $changes ? 'Đã cập nhật hồ sơ (' . implode(', ', $changes) . ').' : 'Không có thông tin nào thay đổi.');
         redirect('hoso.php');
     }
 }
 
+// Hàm phụ: giá trị ô (vừa nhập hoặc đang lưu), lỗi của ô, một dòng nhãn – giá trị
 $v = fn($k) => array_key_exists($k, $old) ? $old[$k] : ($k === 'ho_ten' && !$prof ? $acc['ho_ten'] : ($prof[$k] ?? ''));
 $err = fn($k) => $errors[$k] ?? null;
 $row = fn($label, $val, $note = '') => '<tr><th style="width:38%;font-weight:500;color:var(--mute);white-space:normal">' . e($label) . '</th><td style="white-space:normal">' . $val
     . ($note ? ' <span class="note">' . e($note) . '</span>' : '') . '</td></tr>';
 
+// Hiển thị trang
 render_header('Hồ sơ của tôi', '');
-echo page_head('Hồ sơ của tôi', 'Xem và cập nhật thông tin cá nhân, đổi mật khẩu đăng nhập.');
+echo page_head('Hồ sơ của tôi');
 
 // Thông tin tài khoản
 $account = '<table>'
@@ -74,6 +84,7 @@ $account = '<table>'
 
 // Hồ sơ: xem
 if (!$editing) {
+    // Bảng thông tin cá nhân theo vai trò và nút Sửa thông tin
     $t = '<table>';
     if ($prof) $t .= $row('Mã', e($prof['ma']));
     $t .= $row('Họ tên', e($prof['ho_ten'] ?? $acc['ho_ten']));
@@ -96,15 +107,14 @@ if (!$editing) {
     $profileHtml = $t;
 } else {
     // Hồ sơ: sửa (chỉ các trường người dùng tự quản lý)
+    // Form sửa theo vai trò
     $f = errors_html(array_filter($errors, 'is_int', ARRAY_FILTER_USE_KEY))
         . '<form method="post" class="form" style="border:0;padding:0;grid-template-columns:1fr" novalidate>' . csrf_field()
         . '<input type="hidden" name="action" value="save">';
     if ($role === 'admin') {
         $f .= input_field('ho_ten', 'Họ tên hiển thị', $v('ho_ten'), ['required' => true, 'err' => $err('ho_ten'), 'attrs' => ' maxlength="100"']);
     } else {
-        $f .= '<p class="note" style="margin:0">Mã, họ tên' . ($role === 'hocsinh' ? ', ngày sinh' : '') . ' và trạng thái do trung tâm quản lý; '
-            . 'cần sửa thì liên hệ quản trị viên.</p>'
-            . input_field('dien_thoai', 'Điện thoại', $v('dien_thoai'), ['type' => 'tel', 'required' => true, 'err' => $err('dien_thoai'), 'attrs' => ' maxlength="20"'])
+        $f .= input_field('dien_thoai', 'Điện thoại', $v('dien_thoai'), ['type' => 'tel', 'required' => true, 'err' => $err('dien_thoai'), 'attrs' => ' maxlength="20"'])
             . input_field('email', 'Email', $v('email'), ['type' => 'email', 'err' => $err('email'), 'attrs' => ' maxlength="120"']);
         if ($role === 'hocsinh') {
             $f .= input_field('nguoi_lien_he', 'Người liên hệ', $v('nguoi_lien_he'), ['attrs' => ' maxlength="100"', 'hint' => 'vd: Mẹ – Nguyễn Thị Hoa'])
@@ -117,5 +127,6 @@ if (!$editing) {
     $profileHtml = $f;
 }
 
+// Hai khung: thông tin cá nhân và tài khoản
 echo '<div class="cols">' . panel($prof ? 'Thông tin cá nhân' : 'Thông tin', $profileHtml) . panel('Tài khoản', $account) . '</div>';
 render_footer();

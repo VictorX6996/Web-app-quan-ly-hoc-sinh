@@ -66,8 +66,8 @@ INSERT INTO dang_ky (id, hoc_sinh_id, lop_hoc_id, ngay_hieu_luc, trang_thai, cre
 
 -- Lịch: L-101 T2/T4/T6 ca 5 (P.201); L-201 T3/T6 ca 1 (P.305). L-104 và L-090 sinh đủ buổi ở dưới.
 INSERT INTO buoi_hoc (id, lop_hoc_id, giao_vien_id, phong_hoc_id, ngay, gio_bat_dau, gio_ket_thuc, noi_dung, trang_thai, diem_danh_chot, created_by) VALUES
- (1,1,1,1, @mon - INTERVAL 7 DAY,'18:00','19:30','Listening: Map labelling','hoan_tat',1,2),
- (2,1,1,1, @mon - INTERVAL 5 DAY,'18:00','19:30','Reading: True/False/Not Given','hoan_tat',1,2),
+ (1,1,1,1, @mon - INTERVAL 7 DAY,'18:00','19:30','Listening: Weather forecast','hoan_tat',1,2),
+ (2,1,1,1, @mon - INTERVAL 5 DAY,'18:00','19:30','Reading: Travel guide','hoan_tat',1,2),
  (3,1,1,1, @mon - INTERVAL 3 DAY,'18:00','19:30','Speaking Part 2','hoan_tat',1,2),
  (4,1,1,1, @mon,                 '18:00','19:30','Writing Task 1','da_len_lich',0,2),
  (5,1,1,1, @mon + INTERVAL 2 DAY,'18:00','19:30','Writing Task 2','da_len_lich',0,2),
@@ -108,8 +108,8 @@ INSERT INTO ket_qua (dot_kiem_tra_id, dang_ky_id, nghe, noi, doc, viet, nhan_xet
  (1,4,5.5,5.0,6.0,5.0,NULL,2);
 
 INSERT INTO bai_giang (buoi_hoc_id, tieu_de, duong_dan, giao_vien_id) VALUES
- (1,'Listening: Map labelling','https://example.com/video/l101-b1',1),
- (2,'Reading: True/False/Not Given','https://example.com/video/l101-b2',1);
+ (1,'Listening: Weather forecast','https://learnenglish.britishcouncil.org/free-resources/listening/b1/weather-forecast',1),
+ (2,'Reading: Travel guide','https://learnenglish.britishcouncil.org/free-resources/reading/b1/travel-guide',1);
 
 INSERT INTO bai_tap (id, lop_hoc_id, buoi_hoc_id, tieu_de, mo_ta, han_nop, giao_vien_id) VALUES
  (1,1,4,'Writing Task 1 – Bar chart','Viết 150 từ mô tả biểu đồ.', TIMESTAMP(@mon + INTERVAL 1 DAY, '23:59:00'),1);

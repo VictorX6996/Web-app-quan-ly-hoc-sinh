@@ -13,13 +13,16 @@ function input_field(string $name, string $label, mixed $value = '', array $opt 
     $req = !empty($opt['required']);
     $err = $opt['err'] ?? null;
     $h = '<div' . (!empty($opt['full']) ? ' class="full"' : '') . '>';
+    // Nhãn ô nhập, có dấu * đỏ nếu bắt buộc
     $h .= '<label for="' . $id . '">' . e($label) . ($req ? ' <span aria-hidden="true" style="color:var(--red)">*</span>' : '') . '</label>';
+    // Ô nhiều dòng hoặc ô nhập một dòng theo kiểu $type
     if ($type === 'textarea') {
         $h .= '<textarea id="' . $id . '" name="' . e($name) . '" rows="3"' . ($opt['attrs'] ?? '') . '>' . e($value) . '</textarea>';
     } else {
         $h .= '<input id="' . $id . '" name="' . e($name) . '" type="' . e($type) . '" value="' . e($value) . '"'
             . ($req ? ' required' : '') . ($err ? ' aria-invalid="true"' : '') . ($opt['attrs'] ?? '') . '>';
     }
+    // Dòng báo lỗi (đỏ) hoặc gợi ý dưới ô
     if ($err) $h .= '<small style="color:var(--red)">' . e($err) . '</small>';
     elseif (!empty($opt['hint'])) $h .= '<small class="note">' . e($opt['hint']) . '</small>';
     return $h . '</div>';
@@ -32,7 +35,9 @@ function select_field(string $name, string $label, array $options, mixed $value 
     $id = 'f_' . $name;
     $h = '<div' . (!empty($opt['full']) ? ' class="full"' : '') . '><label for="' . $id . '">' . e($label) . '</label>';
     $h .= '<select id="' . $id . '" name="' . e($name) . '"' . ($opt['attrs'] ?? '') . '>';
+    // Dòng chọn trống đầu danh sách (vd "— Chọn phòng —")
     if (isset($opt['placeholder'])) $h .= '<option value="">' . e($opt['placeholder']) . '</option>';
+    // In các lựa chọn, đánh dấu lựa chọn đang có giá trị
     $render = function (array $opts) use ($value): string {
         $h = '';
         foreach ($opts as $k => $v) {
@@ -41,6 +46,7 @@ function select_field(string $name, string $label, array $options, mixed $value 
         }
         return $h;
     };
+    // Có nhóm thì in thành optgroup
     if (!empty($opt['groups'])) {
         foreach ($options as $group => $opts) $h .= '<optgroup label="' . e($group) . '">' . $render($opts) . '</optgroup>';
     } else {
@@ -69,18 +75,21 @@ function post_str(string $key, int $max = 255): string
     return is_string($v) ? mb_substr(trim($v), 0, $max) : '';
 }
 
+// Lấy chuỗi đã cắt khoảng trắng từ tham số GET
 function get_str(string $key, int $max = 100): string
 {
     $v = $_GET[$key] ?? '';
     return is_string($v) ? mb_substr(trim($v), 0, $max) : '';
 }
 
+// Lấy số nguyên không âm từ POST, không hợp lệ thì null
 function post_int(string $key): ?int
 {
     $v = $_POST[$key] ?? '';
     return is_string($v) && preg_match('/^\d+$/', $v) ? (int)$v : null;
 }
 
+// Lấy số nguyên không âm từ GET, không hợp lệ thì null
 function get_int(string $key): ?int
 {
     $v = $_GET[$key] ?? '';
@@ -102,6 +111,7 @@ function normalize_phone(string $p): ?string
     return preg_match('/^0\d{9,10}$/', $p) ? $p : null;
 }
 
+// Hiển thị số điện thoại dạng 0912 345 678
 function fmt_phone(?string $p): string
 {
     if (!$p) return '—';
@@ -122,6 +132,7 @@ function next_code(string $table, string $prefix, int $pad): string
     return $prefix . str_pad((string)($n + 1), $pad, '0', STR_PAD_LEFT);
 }
 
+// Khung báo lỗi chung của form: một lỗi thì in thẳng, nhiều lỗi thì liệt kê
 function errors_html(array $errors): string
 {
     if (!$errors) return '';
@@ -152,14 +163,17 @@ function qs(array $override = []): string
     return $q ? '?' . http_build_query($q) : '?';
 }
 
+// Số dòng mỗi trang của các bảng danh sách
 const PER_PAGE = 20;
 
 /** Trả về [offset, html phân trang]. $param: tên tham số trang (cho nhiều bảng trên một trang). */
 function paginate(int $total, string $param = 'p'): array
 {
+    // Tính số trang và trang hiện tại (giới hạn trong khoảng hợp lệ)
     $pages = max(1, (int)ceil($total / PER_PAGE));
     $page = min($pages, max(1, get_int($param) ?? 1));
     $html = '';
+    // Chỉ hiện nút Trước / Sau khi có nhiều hơn một trang
     if ($pages > 1) {
         $html = '<div class="tools" style="margin:12px 0 0;align-items:center">';
         if ($page > 1) $html .= '<a class="btn sm ghost" href="' . e(qs([$param => $page - 1])) . '">← Trước</a>';
@@ -189,7 +203,9 @@ function filter_bar(string $prefix, array $statusOptions, string $placeholder, ?
         if (!is_string($v) || in_array($k, ["q_$prefix", "tt_$prefix", "p_$prefix", 'form', 'id'], true)) continue;
         $h .= '<input type="hidden" name="' . e($k) . '" value="' . e($v) . '">';
     }
+    // Ô tìm kiếm
     $h .= '<input type="search" name="q_' . e($prefix) . '" value="' . e(get_str("q_$prefix")) . '" placeholder="' . e($placeholder) . '" aria-label="Tìm kiếm">';
+    // Ô lọc theo trạng thái (đổi là lọc ngay)
     if ($statusOptions) {
         $h .= '<select name="tt_' . e($prefix) . '" aria-label="Lọc trạng thái" onchange="this.form.submit()"><option value="">Tất cả trạng thái</option>';
         foreach ($statusOptions as $k => $v) {
@@ -197,6 +213,7 @@ function filter_bar(string $prefix, array $statusOptions, string $placeholder, ?
         }
         $h .= '</select>';
     }
+    // Nút Lọc và nút thêm mới ở bên phải
     $h .= '<button class="btn ghost" type="submit">Lọc</button><span style="flex:1"></span>';
     if ($addLabel && $addHref) $h .= '<a class="btn" href="' . e($addHref) . '">' . e($addLabel) . '</a>';
     return $h . '</form>';

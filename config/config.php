@@ -1,6 +1,7 @@
 <?php
 // Cấu hình chung. Sửa thông số CSDL cho phù hợp máy của bạn.
 
+// Kết nối MySQL
 const DB_HOST = '127.0.0.1';
 const DB_PORT = 3306;
 const DB_NAME = 'songka_edu';
@@ -11,6 +12,7 @@ const DB_PASS = '';                 // XAMPP mặc định để trống
 // Ví dụ: '/WEB%20SONGKAEDU' hoặc '/songka'
 const BASE_URL = '';
 
+// Tên hiển thị và múi giờ
 const APP_NAME = 'Song Ka Edu';
 const APP_TZ   = 'Asia/Ho_Chi_Minh';
 

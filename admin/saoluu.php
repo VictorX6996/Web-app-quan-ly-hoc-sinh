@@ -2,10 +2,13 @@
 // Sao lưu & phục hồi CSDL. Trước mỗi lần phục hồi, hệ thống tự sao lưu dữ liệu hiện tại để có thể quay lại.
 require dirname(__DIR__) . '/includes/bootstrap.php';
 require APP_ROOT . '/includes/backup.php';
+require_once APP_ROOT . '/includes/zip.php';
+// Chỉ quản trị viên được vào
 $u = require_role('admin');
 
 /* ---------- Tải tệp sao lưu ---------- */
 if (($name = get_str('tai', 120)) !== '') {
+    // Chỉ tải tệp sao lưu hợp lệ, ghi nhật ký rồi gửi tệp về trình duyệt
     if (!backup_name_ok($name)) { flash('err', 'Không tìm thấy tệp sao lưu.'); redirect('admin/saoluu.php'); }
     write_log('Tải bản sao lưu', $name);
     header('Content-Type: application/sql');
@@ -19,6 +22,7 @@ if (($name = get_str('tai', 120)) !== '') {
 /** Phục hồi + ghi nhật ký vào CSDL vừa phục hồi. */
 function do_restore(string $name, array $u): void
 {
+    // Sao lưu dữ liệu hiện tại trước để có thể quay lại
     $safety = backup_create('truoc_phuc_hoi');
     try {
         $n = backup_restore(BACKUP_DIR . '/' . $name);
@@ -36,10 +40,29 @@ function do_restore(string $name, array $u): void
     redirect('admin/saoluu.php');
 }
 
+// Xử lý các thao tác gửi lên
 if (is_post()) {
     csrf_check();
     $action = post_str('action');
 
+    /* ---------- Mang sang máy khác: cập nhật database/du_lieu.sql (+ tải cả dự án dạng .zip) ---------- */
+    if ($action === 'snapshot' || $action === 'zip') {
+        $kb = number_format(snapshot_write() / 1024, 0, ',', '.') . ' KB';
+        write_log('Đóng gói dữ liệu', 'database/du_lieu.sql', $kb . ($action === 'zip' ? ' · tải dự án .zip' : ''));
+        if ($action === 'snapshot') { flash('ok', "Đã cập nhật dữ liệu đóng gói ($kb)."); redirect('admin/saoluu.php'); }
+        // Tải dự án: nén cả thư mục dự án rồi gửi tệp .zip về trình duyệt
+        $zipPath = project_zip();
+        $root = basename(APP_ROOT);
+        header('Content-Type: application/zip');
+        header('Content-Disposition: attachment; filename="' . preg_replace('/[^A-Za-z0-9_\-]/', '_', $root) . '_' . date('Ymd_His') . '.zip"');
+        header('Content-Length: ' . filesize($zipPath));
+        header('Cache-Control: private, no-store');
+        readfile($zipPath);
+        unlink($zipPath);
+        exit;
+    }
+
+    // Sao lưu ngay
     if ($action === 'backup') {
         $name = backup_create();
         write_log('Sao lưu cơ sở dữ liệu', $name, number_format(filesize(BACKUP_DIR . '/' . $name) / 1024, 0) . ' KB');
@@ -47,6 +70,7 @@ if (is_post()) {
         redirect('admin/saoluu.php');
     }
 
+    // Phục hồi từ bản sao lưu trên máy chủ (phải đánh dấu xác nhận, tệp phải hợp lệ)
     if ($action === 'restore') {
         $name = post_str('ten', 120);
         if (empty($_POST['xac_nhan'])) flash('err', 'Đánh dấu ô xác nhận ghi đè dữ liệu hiện tại trước khi phục hồi.');
@@ -56,6 +80,7 @@ if (is_post()) {
         redirect('admin/saoluu.php');
     }
 
+    // Phục hồi từ tệp .sql tải lên: kiểm tra tệp, lưu vào backups/ rồi phục hồi
     if ($action === 'upload') {
         $f = $_FILES['tep'] ?? null;
         if (empty($_POST['xac_nhan'])) flash('err', 'Đánh dấu ô xác nhận ghi đè dữ liệu hiện tại trước khi phục hồi.');
@@ -71,6 +96,7 @@ if (is_post()) {
         redirect('admin/saoluu.php');
     }
 
+    // Xóa một bản sao lưu
     if ($action === 'delete') {
         $name = post_str('ten', 120);
         if (backup_name_ok($name) && unlink(BACKUP_DIR . '/' . $name)) {
@@ -83,6 +109,31 @@ if (is_post()) {
     }
 }
 
+/**
+ * Nén cả dự án (kèm database/du_lieu.sql vừa cập nhật) vào tệp tạm, trả về đường dẫn.
+ * Bỏ thư mục .git và các bản sao lưu cũ trong backups/ (giữ tệp chặn truy cập .htaccess).
+ */
+function project_zip(): string
+{
+    set_time_limit(600);
+    $path = tempnam(sys_get_temp_dir(), 'skzip');
+    $zip = zip_writer($path);
+    $root = str_replace('\\', '/', realpath(APP_ROOT));
+    $prefix = basename($root) . '/';
+    // Duyệt mọi tệp và thư mục của dự án, thêm vào zip dưới thư mục gốc cùng tên dự án
+    $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::SELF_FIRST);
+    foreach ($it as $f) {
+        $rel = ltrim(substr(str_replace('\\', '/', $f->getPathname()), strlen($root)), '/');
+        if ($rel === '.git' || str_starts_with($rel, '.git/') || str_ends_with($rel, '.tmp')) continue;
+        if (str_starts_with($rel, 'backups/') && $rel !== 'backups/.htaccess') continue;
+        if ($f->isDir()) $zip->addEmptyDir($prefix . $rel);
+        else $zip->addFile($f->getPathname(), $prefix . $rel);
+    }
+    $zip->close();
+    return $path;
+}
+
+// Danh sách bản sao lưu (mới nhất trước)
 $files = [];
 foreach (glob(BACKUP_DIR . '/songka_*.sql') ?: [] as $p) $files[] = ['ten' => basename($p), 'tg' => filemtime($p), 'kt' => filesize($p)];
 usort($files, fn($a, $b) => $b['tg'] <=> $a['tg']);
@@ -90,12 +141,13 @@ $opts = array_column(array_map(fn($f) => ['k' => $f['ten'], 'v' => $f['ten'] . '
 $confirm = '<label style="font-weight:500"><input type="checkbox" name="xac_nhan" value="1" style="width:auto" required> Tôi hiểu dữ liệu hiện tại sẽ bị ghi đè</label>';
 $size = fn($b) => $b >= 1048576 ? number_format($b / 1048576, 1, ',', '.') . ' MB' : number_format($b / 1024, 0, ',', '.') . ' KB';
 
+// Hiển thị: khung Sao lưu, khung Phục hồi, bảng các bản sao lưu
 render_header('Sao lưu & phục hồi', 'admin/saoluu.php');
-echo page_head('Sao lưu & phục hồi', 'Trước mỗi lần phục hồi, hệ thống tự sao lưu dữ liệu hiện tại.');
+echo page_head('Sao lưu & phục hồi');
 echo '<div class="cols">';
 echo panel('Sao lưu', '<p>Xuất toàn bộ cơ sở dữ liệu ra tệp .sql để dự phòng. Tệp được lưu trên máy chủ (thư mục <code>backups/</code>, chặn truy cập trực tiếp) và tải về được.</p>'
     . '<form method="post">' . csrf_field() . '<input type="hidden" name="action" value="backup"><button class="btn" type="submit">Sao lưu ngay</button></form>'
-    . '<p class="note">Tệp bài nộp của học sinh (thư mục <code>uploads/</code>) được kèm trong tệp sao lưu và khôi phục cùng dữ liệu. Bản sao lưu định dạng cũ (v1) không phục hồi được.</p>');
+);
 echo panel('Phục hồi', '<p>Chọn tệp sao lưu hợp lệ. Dữ liệu hiện tại sẽ bị ghi đè.</p>'
     . ($opts ? '<form method="post" class="form" style="border:0;padding:0;grid-template-columns:1fr" onsubmit="return confirm(\'Phục hồi sẽ ghi đè toàn bộ dữ liệu hiện tại. Tiếp tục?\')">' . csrf_field()
         . '<input type="hidden" name="action" value="restore">' . select_field('ten', 'Bản sao lưu trên máy chủ', $opts, '') . $confirm

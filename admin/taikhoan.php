@@ -1,11 +1,13 @@
 <?php
-// Tài khoản & vai trò: mỗi người dùng là một tài khoản kèm đầy đủ thông tin cá nhân.
+// Tài khoản: mỗi người dùng là một tài khoản kèm đầy đủ thông tin cá nhân.
 // Tạo tài khoản = tạo hồ sơ học sinh/giáo viên + thông tin đăng nhập trong cùng một giao dịch.
 // Vai trò chọn khi tạo tài khoản và không đổi được. Khóa / đặt lại mật khẩu đều tăng phien_ban_quyen -> phiên đang mở của tài khoản đó bị đăng xuất.
 // Không xóa tài khoản hay hồ sơ: chỉ khóa hoặc đổi trạng thái để giữ lịch sử học tập.
 // Mật khẩu khi tạo tài khoản / đặt lại do hệ thống sinh ngẫu nhiên (mật khẩu tạm), chỉ hiện một lần trên phiếu bàn giao in được;
 // người dùng phải đổi mật khẩu ở lần đăng nhập đầu (tai_khoan.phai_doi_mk).
 require dirname(__DIR__) . '/includes/bootstrap.php';
+require APP_ROOT . '/includes/taikhoan.php';
+// Chỉ quản trị viên được vào
 $u = require_role('admin');
 
 $errors = [];
@@ -15,34 +17,10 @@ $old = [];
 
 /* ================= HÀM HỖ TRỢ ================= */
 
-/** Mật khẩu tạm 10 ký tự, có chữ và số, bỏ các ký tự dễ nhầm (0/O, 1/l/I). */
-function temp_password(): string
-{
-    $abc = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ'; $num = '23456789'; $all = $abc . $num;
-    $p = [$abc[random_int(0, strlen($abc) - 1)], $num[random_int(0, strlen($num) - 1)]];
-    for ($i = 0; $i < 8; $i++) $p[] = $all[random_int(0, strlen($all) - 1)];
-    for ($i = count($p) - 1; $i > 0; $i--) { $j = random_int(0, $i); [$p[$i], $p[$j]] = [$p[$j], $p[$i]]; }
-    return implode('', $p);
-}
-
 /** Giữ thông tin phiếu bàn giao trong phiên để hiện đúng một lần sau khi chuyển trang. */
 function stash_slip(int $accId, string $pw, string $why): void
 {
     $_SESSION['phieu'] = ['id' => $accId, 'pw' => $pw, 'ly_do' => $why, 'luc' => date('Y-m-d H:i:s')];
-}
-
-/** Bảng hồ sơ ứng với vai trò. */
-function profile_table(string $role): ?string
-{
-    return ['hocsinh' => 'hoc_sinh', 'giaovien' => 'giao_vien'][$role] ?? null;
-}
-
-/** Hồ sơ đang gắn với tài khoản (null với quản trị viên). */
-function account_profile(array $acc): ?array
-{
-    if ($acc['hoc_sinh_id']) return q_one('SELECT * FROM hoc_sinh WHERE id = ?', [$acc['hoc_sinh_id']]);
-    if ($acc['giao_vien_id']) return q_one('SELECT * FROM giao_vien WHERE id = ?', [$acc['giao_vien_id']]);
-    return null;
 }
 
 /**
@@ -51,11 +29,13 @@ function account_profile(array $acc): ?array
  */
 function read_profile(string $role, ?array $cur, bool $withStatus, array &$errors): array
 {
+    // Họ tên (mọi vai trò); quản trị viên không có hồ sơ riêng nên dừng ở đây
     $p = ['ho_ten' => preg_replace('/\s+/u', ' ', post_str('ho_ten', 100))];
     if ($p['ho_ten'] === '') $errors['ho_ten'] = 'Họ tên không được để trống.';
     if (!profile_table($role)) return $p;
 
     $p += [
+        // Mã, điện thoại, email (học sinh và giáo viên)
         'ma' => strtoupper(post_str('ma', 20)),
         'dien_thoai' => post_str('dien_thoai', 20),
         'email' => post_str('email', 120),
@@ -67,6 +47,7 @@ function read_profile(string $role, ?array $cur, bool $withStatus, array &$error
 
     if ($role === 'hocsinh') {
         $p += [
+            // Học sinh: ngày sinh, người liên hệ, số liên hệ, ghi chú, trạng thái học
             'ngay_sinh' => post_str('ngay_sinh', 10),
             'nguoi_lien_he' => post_str('nguoi_lien_he', 100),
             'sdt_lien_he' => post_str('sdt_lien_he', 20),
@@ -85,6 +66,7 @@ function read_profile(string $role, ?array $cur, bool $withStatus, array &$error
         }
     } else {
         $p += [
+            // Giáo viên: chuyên môn, trạng thái dạy; giáo viên còn lớp / buổi dạy thì không chuyển sang tạm nghỉ, nghỉ việc
             'chuyen_mon' => post_str('chuyen_mon', 150),
             'trang_thai' => $withStatus ? post_str('tt_gv', 20) : ($cur['trang_thai'] ?? 'dang_day'),
         ];
@@ -112,6 +94,7 @@ function teacher_busy_msg(int $gvId): ?string
 function find_dupes(string $role, array $p, ?array $cur): array
 {
     if (!profile_table($role) || !empty($_POST['xac_nhan_trung'])) return [];
+    // Chỉ kiểm tra khi tạo mới hoặc khi đổi họ tên / điện thoại / ngày sinh
     $changed = !$cur || $cur['ho_ten'] !== $p['ho_ten'] || $cur['dien_thoai'] !== $p['phone']
         || ($role === 'hocsinh' && $cur['ngay_sinh'] !== $p['ngay_sinh']);
     if (!$changed) return [];
@@ -125,30 +108,6 @@ function find_dupes(string $role, array $p, ?array $cur): array
         [$cur['id'] ?? 0, $p['phone'], $p['ho_ten']]);
 }
 
-/** Thêm mới hoặc cập nhật hồ sơ; trả về [id, mã]. */
-function save_profile(string $role, array $p, ?array $cur): array
-{
-    if ($role === 'hocsinh') {
-        $ma = $p['ma'] !== '' ? $p['ma'] : ($cur['ma'] ?? next_code('hoc_sinh', 'HS-', 4));
-        $vals = [$ma, $p['ho_ten'], $p['ngay_sinh'], $p['phone'], $p['email'] ?: null,
-                 $p['nguoi_lien_he'] ?: null, $p['phone_lh'], $p['trang_thai'], $p['ghi_chu'] ?: null];
-        if ($cur) {
-            q('UPDATE hoc_sinh SET ma=?, ho_ten=?, ngay_sinh=?, dien_thoai=?, email=?, nguoi_lien_he=?, sdt_lien_he=?, trang_thai=?, ghi_chu=? WHERE id=?', [...$vals, $cur['id']]);
-            return [(int)$cur['id'], $ma];
-        }
-        q('INSERT INTO hoc_sinh (ma, ho_ten, ngay_sinh, dien_thoai, email, nguoi_lien_he, sdt_lien_he, trang_thai, ghi_chu) VALUES (?,?,?,?,?,?,?,?,?)', $vals);
-        return [(int)db()->lastInsertId(), $ma];
-    }
-    $ma = $p['ma'] !== '' ? $p['ma'] : ($cur['ma'] ?? next_code('giao_vien', 'GV-', 3));
-    $vals = [$ma, $p['ho_ten'], $p['phone'], $p['email'] ?: null, $p['chuyen_mon'] ?: null, $p['trang_thai']];
-    if ($cur) {
-        q('UPDATE giao_vien SET ma=?, ho_ten=?, dien_thoai=?, email=?, chuyen_mon=?, trang_thai=? WHERE id=?', [...$vals, $cur['id']]);
-        return [(int)$cur['id'], $ma];
-    }
-    q('INSERT INTO giao_vien (ma, ho_ten, dien_thoai, email, chuyen_mon, trang_thai) VALUES (?,?,?,?,?,?)', $vals);
-    return [(int)db()->lastInsertId(), $ma];
-}
-
 /** Lỗi trùng khóa: tên đăng nhập hay mã người dùng? */
 function duplicate_error(PDOException $e, array &$errors, string $ma = ''): void
 {
@@ -157,6 +116,7 @@ function duplicate_error(PDOException $e, array &$errors, string $ma = ''): void
 }
 
 /* ================= XỬ LÝ ================= */
+// Xử lý các thao tác gửi lên; $target là tài khoản đang thao tác, $self: đó là tài khoản đang đăng nhập
 if (is_post()) {
     csrf_check();
     $action = post_str('action');
@@ -167,6 +127,7 @@ if (is_post()) {
     /* ---------- Tạo tài khoản kèm thông tin ---------- */
     if ($action === 'create') {
         $form = 'new';
+        // Đọc vai trò, tên đăng nhập, thông tin cá nhân; sinh sẵn mật khẩu tạm
         $role = post_str('vai_tro', 10);
         $old = ['vai_tro' => $role, 'ten_dang_nhap' => strtolower(post_str('ten_dang_nhap', 50))];
         if (!array_key_exists($role, LABELS['vai_tro'])) { $errors['vai_tro'] = 'Chọn vai trò.'; $role = 'admin'; }
@@ -175,6 +136,7 @@ if (is_post()) {
         $p = read_profile($role, null, false, $errors);
         $old += $p;
 
+        // Không lỗi và không nghi trùng (hoặc đã xác nhận): tạo hồ sơ + tài khoản trong một giao dịch
         if (!$errors) $dupes = find_dupes($role, $p, null);
         if (!$errors && !$dupes) {
             try {
@@ -186,6 +148,7 @@ if (is_post()) {
                          $role === 'hocsinh' ? $pid : null, $role === 'giaovien' ? $pid : null]);
                     return $ma;
                 });
+                // Ghi nhật ký, giữ phiếu bàn giao rồi chuyển sang trang in phiếu
                 $newId = (int)q_val('SELECT id FROM tai_khoan WHERE ten_dang_nhap = ?', [$old['ten_dang_nhap']]);
                 write_log('Tạo tài khoản', $old['ten_dang_nhap'], label('vai_tro', $role) . ' – ' . $p['ho_ten'] . ($ma ? " ($ma)" : '') . ' · cấp mật khẩu tạm');
                 stash_slip($newId, $pw, 'Cấp tài khoản mới');
@@ -202,6 +165,7 @@ if (is_post()) {
     elseif ($action === 'info' && $target) {
         $form = 'info';
         $role = $target['vai_tro'];
+        // Đọc thông tin mới, kiểm tra nghi trùng, lưu hồ sơ và họ tên trên tài khoản
         $cur = account_profile($target);
         $p = read_profile($role, $cur, true, $errors);
         $old = ['id' => $id] + $p;
@@ -226,6 +190,7 @@ if (is_post()) {
 
     /* ---------- Khóa / mở khóa ---------- */
     elseif ($action === 'lock' && $target) {
+        // Không tự khóa mình; giáo viên còn lớp / buổi dạy thì không khóa được. Khóa làm phiên đang mở bị đăng xuất
         if ($self) flash('err', 'Không thể tự khóa tài khoản đang dùng.');
         elseif ($target['trang_thai'] === 'bi_khoa') flash('info', 'Tài khoản đã ở trạng thái bị khóa.');
         elseif ($target['giao_vien_id'] && ($msg = teacher_busy_msg((int)$target['giao_vien_id']))) {
@@ -238,6 +203,7 @@ if (is_post()) {
         }
         redirect('admin/taikhoan.php' . qs());
     }
+    // Mở khóa: kể cả tạm khóa do đăng nhập sai nhiều lần
     elseif ($action === 'unlock' && $target) {
         q("UPDATE tai_khoan SET trang_thai = 'hoat_dong', so_lan_sai = 0, tam_khoa_den = NULL WHERE id = ?", [$id]);
         write_log('Mở khóa tài khoản', $target['ten_dang_nhap']);
@@ -254,6 +220,7 @@ if (is_post()) {
             redirect('admin/taikhoan.php');
         }
         $pw = temp_password();
+        // Cấp mật khẩu tạm mới, bắt đổi ở lần đăng nhập tới, đăng xuất phiên cũ, rồi chuyển sang trang in phiếu
         q('UPDATE tai_khoan SET mat_khau = ?, phai_doi_mk = 1, so_lan_sai = 0, tam_khoa_den = NULL, phien_ban_quyen = phien_ban_quyen + 1 WHERE id = ?',
             [password_hash($pw, PASSWORD_DEFAULT), $id]);
         write_log('Đặt lại mật khẩu', $target['ten_dang_nhap'], 'Cấp mật khẩu tạm');
@@ -264,6 +231,7 @@ if (is_post()) {
 }
 
 /* ---------- Tài khoản đang thao tác ---------- */
+// Tài khoản và hồ sơ đang xem / sửa
 $editId = $old['id'] ?? get_int('id');
 $editAcc = in_array($form, ['xem', 'info', 'pw'], true) && $editId ? q_one('SELECT * FROM tai_khoan WHERE id = ?', [$editId]) : null;
 if (in_array($form, ['xem', 'info', 'pw'], true) && !$editAcc) { flash('err', 'Không tìm thấy tài khoản.'); redirect('admin/taikhoan.php'); }
@@ -277,6 +245,7 @@ if (!is_post() && $editAcc) {
 
 /* ---------- Danh sách ---------- */
 $where = ['1=1']; $params = [];
+// Lọc theo ô tìm kiếm (tên, mã, điện thoại), trạng thái, vai trò; phân trang
 if ($q = get_str('q_tk')) {
     $digits = preg_replace('/\D/', '', $q) ?: $q;
     $where[] = '(t.ten_dang_nhap LIKE ? OR t.ho_ten LIKE ? OR h.ma LIKE ? OR g.ma LIKE ? OR h.dien_thoai LIKE ? OR g.dien_thoai LIKE ?)';
@@ -292,6 +261,7 @@ $rows = q_all("SELECT t.*, COALESCE(h.ma, g.ma) ma_ho_so, COALESCE(h.dien_thoai,
                       h.ngay_sinh, h.trang_thai tt_hs, g.trang_thai tt_gv
                $from ORDER BY t.vai_tro, t.ten_dang_nhap LIMIT " . PER_PAGE . " OFFSET $off", $params);
 
+// Hàm phụ cho form: lấy giá trị đã nhập, lấy lỗi của ô, đường dẫn quay lại, lỗi chung
 $v = fn($k, $d = '') => $old[$k] ?? $d;
 $err = fn($k) => $errors[$k] ?? null;
 $back = e(url('admin/taikhoan.php'));
@@ -303,9 +273,10 @@ $generalErrors = errors_html(array_filter($errors, 'is_int', ARRAY_FILTER_USE_KE
  */
 function profile_fields(callable $v, callable $err, ?string $role, bool $fixed, bool $withStatus): string
 {
+    // Nhóm ô theo vai trò: [các vai trò dùng nhóm => HTML các ô]
     $groups = [
         'admin hocsinh giaovien' => input_field('ho_ten', 'Họ tên', $v('ho_ten'), ['required' => true, 'err' => $err('ho_ten'), 'attrs' => ' maxlength="100"']),
-        'hocsinh giaovien' => input_field('ma', 'Mã người dùng', $v('ma'), ['err' => $err('ma'), 'attrs' => ' maxlength="20"', 'hint' => 'Để trống để hệ thống tự cấp (HS-0001, GV-001...).'])
+        'hocsinh giaovien' => input_field('ma', 'Mã người dùng', $v('ma'), ['err' => $err('ma'), 'attrs' => ' maxlength="20"'])
             . input_field('dien_thoai', 'Điện thoại', $v('dien_thoai'), ['type' => 'tel', 'required' => true, 'err' => $err('dien_thoai')])
             . input_field('email', 'Email', $v('email'), ['type' => 'email', 'err' => $err('email')]),
         'hocsinh' => input_field('ngay_sinh', 'Ngày sinh', $v('ngay_sinh'), ['type' => 'date', 'required' => true, 'err' => $err('ngay_sinh'), 'attrs' => ' max="' . date('Y-m-d') . '"'])
@@ -317,6 +288,7 @@ function profile_fields(callable $v, callable $err, ?string $role, bool $fixed, 
             . ($withStatus ? select_field('tt_gv', 'Trạng thái dạy', LABELS['gv'], $v('trang_thai', 'dang_day')) : ''),
     ];
     $h = '';
+    // In từng nhóm, ẩn các nhóm không thuộc vai trò đang chọn
     foreach ($groups as $roles => $html) {
         $on = $role && in_array($role, explode(' ', $roles), true);
         if ($fixed && !$on) continue;
@@ -325,18 +297,18 @@ function profile_fields(callable $v, callable $err, ?string $role, bool $fixed, 
     return $h;
 }
 
+// Khung báo người dùng nghi trùng, kèm ô xác nhận vẫn tạo / lưu
 $dupeBox = function () use ($dupes): string {
     if (!$dupes) return '';
     $rows = array_map(fn($d) => [e($d['ma']), e($d['ho_ten']), e($d['ngay_sinh'] ? fmt_date($d['ngay_sinh']) : '—'),
         e(fmt_phone($d['dien_thoai'])), e($d['ten_dang_nhap'] ?? '—')], $dupes);
-    return '<div class="full alert info"><b>Có ' . count($dupes) . ' người dùng nghi trùng.</b> Hãy đối chiếu trước khi lưu – không gộp hai người chỉ vì trùng tên hoặc dùng chung số điện thoại.'
+    return '<div class="full alert info"><b>Có ' . count($dupes) . ' người dùng nghi trùng.</b>'
         . table(['Mã', 'Họ tên', 'Ngày sinh', 'Điện thoại', 'Tài khoản'], $rows)
         . '<label style="margin-top:10px;font-weight:500"><input type="checkbox" name="xac_nhan_trung" value="1" style="width:auto"> Tôi đã đối chiếu, đây là người khác – vẫn lưu</label></div>';
 };
 
-$pwFields = fn() => '<p class="full note">Mật khẩu: hệ thống tự sinh <b>mật khẩu tạm</b> và hiện trên phiếu bàn giao sau khi lưu (chỉ hiện một lần). '
-    . 'Người dùng phải đổi sang mật khẩu của riêng mình ở lần đăng nhập đầu.</p>';
 
+// Tiêu đề nhỏ chia nhóm trong form
 $section = fn(string $t) => '<h3 class="full" style="margin:8px 0 0;font-size:15px">' . e($t) . '</h3>';
 
 // Phiếu bàn giao: lấy ra khỏi phiên ngay -> tải lại trang không hiện lại mật khẩu
@@ -348,36 +320,15 @@ if (get_str('phieu') && ($ph = $_SESSION['phieu'] ?? null)) {
 }
 if (get_str('phieu')) header('Cache-Control: no-store');
 
-render_header('Tài khoản & vai trò', 'admin/taikhoan.php');
-if (get_str('phieu') && !$slip) {
-    echo '<div class="alert info">Phiếu bàn giao chỉ hiện một lần. Nếu chưa kịp in, hãy bấm "Đặt lại mật khẩu" để cấp mật khẩu tạm và phiếu mới.</div>';
-}
+// Hiển thị trang; có phiếu bàn giao thì in phiếu ở đầu trang
+render_header('Tài khoản', 'admin/taikhoan.php');
+echo page_head('Tài khoản');
 if ($slip) {
-    $a = $slip['acc'];
-    $loginUrl = ((!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http') . '://' . ($_SERVER['HTTP_HOST'] ?? 'localhost') . url('login.php');
-    $line = fn($k, $v) => '<tr><th style="text-align:left;padding:6px 12px 6px 0;font-weight:500;color:var(--muted,#666)">' . e($k) . '</th><td style="padding:6px 0">' . $v . '</td></tr>';
-    echo '<style>@media print { body * { visibility: hidden } .phieu, .phieu * { visibility: visible } .phieu { position: absolute; left: 0; top: 0; width: 100%; border: 0 } .no-print { display: none } }</style>'
-        . '<div class="panel phieu" style="max-width:640px;border:2px dashed var(--line);padding:24px">'
-        . '<h2 style="margin:0 0 4px">' . e(APP_NAME) . ' – Phiếu thông tin đăng nhập</h2>'
-        . '<p class="note" style="margin:0 0 14px">' . e($slip['ly_do']) . ' · ' . e(fmt_date($slip['luc'], 'H:i d/m/Y')) . '</p>'
-        . '<table style="width:auto">'
-        . $line('Họ tên', e($a['ho_ten']))
-        . $line('Vai trò', e(label('vai_tro', $a['vai_tro'])))
-        . ($slip['ho_so']['ma'] ?? null ? $line('Mã', e($slip['ho_so']['ma'])) : '')
-        . $line('Địa chỉ đăng nhập', '<b>' . e($loginUrl) . '</b>')
-        . $line('Tên đăng nhập', '<b style="font-size:18px">' . e($a['ten_dang_nhap']) . '</b>')
-        . $line('Mật khẩu tạm', '<b style="font-size:18px;font-family:monospace;letter-spacing:1px">' . e($slip['pw']) . '</b>')
-        . '</table>'
-        . '<ol style="margin:14px 0 0;padding-left:20px;line-height:1.6">'
-        . '<li>Đăng nhập bằng tên đăng nhập và mật khẩu tạm ở trên.</li>'
-        . '<li>Hệ thống yêu cầu đặt <b>mật khẩu mới</b> (tối thiểu 8 ký tự, có chữ và số) trước khi dùng các chức năng khác.</li>'
-        . '<li>Sau khi đổi, mật khẩu tạm hết hiệu lực. Không chia sẻ mật khẩu cho người khác.</li>'
-        . '<li>Quên mật khẩu: liên hệ trung tâm để được cấp lại.</li></ol>'
-        . '<div class="tools no-print" style="margin-top:18px"><button type="button" class="btn" onclick="window.print()">In phiếu</button>'
-        . '<span class="note">Phiếu chỉ hiện một lần: tải lại hoặc rời trang sẽ không xem lại được mật khẩu.</span></div></div>';
+    echo slip_html($slip['acc'], $slip['ho_so'], $slip['pw'], $slip['ly_do'], $slip['luc'])
+        . '<div class="tools no-print"><button type="button" class="btn" onclick="window.print()">In phiếu</button></div>';
 }
-echo page_head('Tài khoản & vai trò', 'Mỗi người dùng là một tài khoản kèm đầy đủ thông tin cá nhân. Khóa chỉ ngăn đăng nhập, không xóa thông tin hay lịch sử học tập.');
 
+// Form tạo tài khoản (nút Nhập file ở góc trên phải để tạo hàng loạt)
 if ($form === 'new') {
     echo panel('Tạo tài khoản', $generalErrors
         . '<form method="post" class="form" novalidate autocomplete="off">' . csrf_field() . '<input type="hidden" name="action" value="create">'
@@ -385,25 +336,28 @@ if ($form === 'new') {
         . $section('Đăng nhập')
         . select_field('vai_tro', 'Vai trò', LABELS['vai_tro'], $v('vai_tro'), ['placeholder' => '— Chọn vai trò —', 'err' => $err('vai_tro'), 'attrs' => ' data-rolesel'])
         . input_field('ten_dang_nhap', 'Tên đăng nhập', $v('ten_dang_nhap'), ['required' => true, 'err' => $err('ten_dang_nhap'), 'attrs' => ' maxlength="50" autocomplete="off"', 'hint' => 'vd: hs0412, gv_chau'])
-        . $pwFields()
         . $section('Thông tin cá nhân')
         . profile_fields($v, $err, $v('vai_tro') ?: null, false, false)
-        . '<div class="full"><button class="btn" type="submit">Tạo tài khoản</button> <a class="btn ghost" href="' . $back . '">Hủy</a></div></form>');
+        . '<div class="full"><button class="btn" type="submit">Tạo tài khoản</button> <a class="btn ghost" href="' . $back . '">Hủy</a></div></form>',
+        '<a class="btn sm ghost" href="' . e(url('admin/nhaptk.php')) . '">Nhập file</a>');
 }
 
 /* ---------- Xem thông tin tài khoản ---------- */
 if ($form === 'xem' && $editAcc) {
     $p = $editProfile ?? [];
     $isSelf = (int)$editAcc['id'] === (int)$u['id'];
+    // Một dòng nhãn – giá trị
     $item = fn(string $k, string $html) => '<div><dt>' . e($k) . '</dt><dd>' . ($html === '' ? '—' : $html) . '</dd></div>';
     $tempLocked = $editAcc['tam_khoa_den'] && strtotime($editAcc['tam_khoa_den']) > time();
 
+    // Phần đăng nhập: tên, vai trò, trạng thái, lần đăng nhập cuối, ngày tạo
     $acc = $item('Tên đăng nhập', e($editAcc['ten_dang_nhap']) . ($isSelf ? ' ' . tag('Bạn') : ''))
         . $item('Vai trò', e(label('vai_tro', $editAcc['vai_tro'])))
         . $item('Trạng thái tài khoản', status_tag('tk', $editAcc['trang_thai']) . ($tempLocked ? ' ' . tag('Tạm khóa đến ' . fmt_date($editAcc['tam_khoa_den'], 'H:i'), 'y') : ''))
         . $item('Đăng nhập cuối', e($editAcc['dang_nhap_cuoi'] ? fmt_date($editAcc['dang_nhap_cuoi'], 'd/m/Y H:i') : 'Chưa đăng nhập'))
         . $item('Ngày tạo', e(fmt_date($editAcc['created_at'], 'd/m/Y H:i')));
 
+    // Phần thông tin cá nhân theo vai trò
     $info = $item('Họ tên', e($p['ho_ten'] ?? $editAcc['ho_ten']));
     if ($p) {
         $info .= $item('Mã người dùng', e($p['ma'])) . $item('Điện thoại', e(fmt_phone($p['dien_thoai']))) . $item('Email', e($p['email'] ?? ''));
@@ -439,6 +393,7 @@ if ($form === 'xem' && $editAcc) {
             ], $lops), 'Chưa phụ trách lớp nào.');
     }
 
+    // Nút Sửa thông tin, Đặt lại mật khẩu, Đóng và khung thông tin tài khoản
     $tools = '<div class="tools"><a class="btn" href="' . e(qs(['form' => 'info', 'id' => $editAcc['id']])) . '">Sửa thông tin</a>'
         . '<a class="btn ghost" href="' . e(qs(['form' => 'pw', 'id' => $editAcc['id']])) . '">Đặt lại mật khẩu</a>'
         . '<span style="flex:1"></span><a class="btn ghost" href="' . $back . '">Đóng</a></div>';
@@ -448,6 +403,7 @@ if ($form === 'xem' && $editAcc) {
         . $study);
 }
 
+// Form sửa thông tin cá nhân (vai trò không đổi được)
 if ($form === 'info' && $editAcc) {
     $backView = e(qs(['form' => 'xem', 'id' => $editAcc['id']]));
     echo panel('Sửa thông tin · ' . $editAcc['ten_dang_nhap'], $generalErrors
@@ -460,12 +416,11 @@ if ($form === 'info' && $editAcc) {
         . '<div class="full"><button class="btn" type="submit">Lưu thông tin</button> <a class="btn ghost" href="' . $backView . '">Hủy</a></div></form>');
 }
 
+// Xác nhận đặt lại mật khẩu
 if ($form === 'pw' && $editAcc) {
     echo panel('Đặt lại mật khẩu · ' . $editAcc['ten_dang_nhap'], $generalErrors
-        . '<p class="note">Mật khẩu cũ hết hiệu lực ngay, phiên đang mở của tài khoản này bị đăng xuất; tạm khóa do nhập sai (nếu có) được gỡ.</p>'
         . '<form method="post" class="form" novalidate autocomplete="off">' . csrf_field()
         . '<input type="hidden" name="action" value="pw"><input type="hidden" name="id" value="' . e($editAcc['id']) . '">'
-        . $pwFields()
         . '<div class="full"><button class="btn" type="submit">Đặt lại mật khẩu</button> <a class="btn ghost" href="' . $back . '">Hủy</a></div></form>');
 }
 
@@ -476,6 +431,7 @@ foreach (['' => 'Tất cả'] + LABELS['vai_tro'] as $k => $t) {
 }
 $roleTabs .= '</div>';
 
+// Bảng tài khoản: trạng thái (khóa, tạm khóa, chưa đổi mật khẩu tạm...) và các nút thao tác
 echo panel('Danh sách tài khoản',
     filter_bar('tk', LABELS['tk'], 'Tên đăng nhập, họ tên, mã, điện thoại...', 'Tạo tài khoản', qs(['form' => 'new', 'id' => null]))
     . $roleTabs

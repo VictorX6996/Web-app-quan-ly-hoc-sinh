@@ -7,18 +7,18 @@ const MENU = [
         ['admin/index.php',    'Tổng quan'],
         ['admin/khoahoc.php',  'Khóa học & phòng học'],
         ['admin/lop.php',      'Lớp học'],
-        ['admin/xeplop.php',   'Xếp lớp & đề nghị'],
-        ['admin/taikhoan.php', 'Tài khoản & vai trò'],
+        ['admin/xeplop.php',   'Xếp lớp & báo nghỉ'],
+        ['admin/taikhoan.php', 'Tài khoản'],
         ['admin/nhatky.php',   'Nhật ký hệ thống'],
-        ['admin/xuat.php',     'Xuất Excel'],
+        ['admin/xuat.php',     'Xuất thông tin'],
         ['admin/saoluu.php',   'Sao lưu & phục hồi'],
     ],
     'giaovien' => [
         ['giaovien/index.php',     'Lịch dạy & lớp của tôi'],
-        ['giaovien/lichhoc.php',   'Đổi lịch & học bù'],
         ['giaovien/diemdanh.php',  'Điểm danh'],
         ['giaovien/diem.php',      'Kết quả học tập'],
         ['giaovien/baigiang.php',  'Bài giảng & bài tập'],
+        ['giaovien/xuat.php',      'Xuất thông tin'],
     ],
     'hocsinh' => [
         ['hocsinh/index.php',    'Tổng quan'],
@@ -26,7 +26,6 @@ const MENU = [
         ['hocsinh/ketqua.php',   'Điểm danh & điểm'],
         ['hocsinh/baigiang.php', 'Bài giảng'],
         ['hocsinh/baitap.php',   'Bài tập'],
-        ['hocsinh/denghi.php',   'Gửi đề nghị'],
     ],
 ];
 
@@ -36,6 +35,7 @@ const MENU = [
  */
 function render_header(string $title, string $active): void
 {
+    // Lấy tên, vai trò và chữ cái đầu của tên (ảnh đại diện) cho thanh trên
     $u = current_user();
     $role = $u['vai_tro'] ?? '';
     $name = $u['ho_ten'] ?? '';
@@ -51,12 +51,12 @@ function render_header(string $title, string $active): void
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="<?= e(asset('assets/css/app.css')) ?>">
+<script src="<?= e(asset('assets/js/app.js')) ?>" defer></script>
 </head>
 <body>
 <div class="app">
   <aside class="side">
     <a class="brand" href="<?= e(url(home_path($role))) ?>"><i></i><?= e(APP_NAME) ?></a>
-    <div class="role"><?= e(label('vai_tro', $role)) ?></div>
     <nav aria-label="Chức năng">
     <?php foreach (MENU[$role] ?? [] as [$file, $text]):
         if (!is_file(APP_ROOT . '/' . $file)): ?>
@@ -68,9 +68,8 @@ function render_header(string $title, string $active): void
   </aside>
   <div class="main">
     <div class="bar">
-      <span class="note"><?= e(label('vai_tro', $role)) ?></span>
       <span class="sp"></span>
-      <a class="me" href="<?= e(url('hoso.php')) ?>" title="Hồ sơ của tôi · đổi mật khẩu"><span><?= e($name) ?></span><span class="av" aria-hidden="true"><?= e($initial) ?></span></a>
+      <a class="me" href="<?= e(url('hoso.php')) ?>" title="Hồ sơ của tôi · đổi mật khẩu"><span class="me-t"><span class="me-n"><?= e($name) ?></span><small><?= e(label('vai_tro', $role)) ?></small></span><span class="av" aria-hidden="true"><?= e($initial) ?></span></a>
       <form method="post" action="<?= e(url('logout.php')) ?>" style="margin:0">
         <?= csrf_field() ?>
         <button class="btn sm ghost" type="submit">Đăng xuất</button>
@@ -81,6 +80,7 @@ function render_header(string $title, string $active): void
 <?php
 }
 
+// In phần cuối trang ứng dụng (đóng các thẻ mở ở render_header)
 function render_footer(): void
 {
     ?>
@@ -94,12 +94,14 @@ function render_footer(): void
 
 /* Các khối giao diện nhỏ giống bản mẫu */
 
-function page_head(string $title, string $sub = ''): string
+// Tiêu đề trang
+function page_head(string $title): string
 {
-    return '<h1>' . e($title) . '</h1><p class="note">' . e($sub) . '</p>';
+    return '<h1>' . e($title) . '</h1>';
 }
 
 /** $items: [[số, nhãn], ...] */
+// Hàng ô số liệu tổng quan
 function stats(array $items): string
 {
     $h = '<div class="stats">';
@@ -107,14 +109,18 @@ function stats(array $items): string
     return $h . '</div>';
 }
 
-function panel(string $title, string $bodyHtml): string
+// Khung nội dung có tiêu đề
+function panel(string $title, string $bodyHtml, string $actionHtml = ''): string
 {
-    return '<div class="panel"><h3>' . e($title) . '</h3>' . $bodyHtml . '</div>';
+    // $actionHtml: nút đặt ở góc trên phải của khung (tùy chọn)
+    $head = $actionHtml === '' ? '<h3>' . e($title) . '</h3>' : '<div class="panel-head"><h3>' . e($title) . '</h3>' . $actionHtml . '</div>';
+    return '<div class="panel">' . $head . $bodyHtml . '</div>';
 }
 
 /** Bảng: $head là tiêu đề (văn bản), $rows là các ô đã là HTML an toàn. */
 function table(array $head, array $rows, string $empty = 'Chưa có dữ liệu.'): string
 {
+    // Không có dòng nào thì hiện câu báo trống
     if (!$rows) return '<p class="empty">' . e($empty) . '</p>';
     $h = '<div class="tw"><table><thead><tr>';
     foreach ($head as $c) $h .= '<th>' . e($c) . '</th>';

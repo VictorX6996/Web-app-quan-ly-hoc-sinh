@@ -12,8 +12,10 @@ function base_url(): string
 {
     static $base = null;
     if ($base !== null) return $base;
+    // Có cấu hình BASE_URL thì dùng luôn
     if (BASE_URL !== '') return $base = rtrim(BASE_URL, '/');
 
+    // Tự nhận: lấy phần đường dẫn của thư mục dự án nằm sau DocumentRoot của Apache
     $doc = realpath($_SERVER['DOCUMENT_ROOT'] ?? '') ?: '';
     $app = realpath(APP_ROOT) ?: APP_ROOT;
     $doc = rtrim(str_replace('\\', '/', $doc), '/');
@@ -27,11 +29,13 @@ function base_url(): string
     return $base;
 }
 
+// Ghép đường dẫn trang trong website, vd url('admin/lop.php')
 function url(string $path = ''): string
 {
     return base_url() . '/' . ltrim($path, '/');
 }
 
+// Chuyển hướng sang trang khác rồi dừng xử lý
 function redirect(string $path): never
 {
     header('Location: ' . url($path));
@@ -40,6 +44,7 @@ function redirect(string $path): never
 
 /* ---------- CSRF ---------- */
 
+// Mã CSRF của phiên (tạo mới nếu chưa có)
 function csrf_token(): string
 {
     if (empty($_SESSION['csrf'])) {
@@ -48,6 +53,7 @@ function csrf_token(): string
     return $_SESSION['csrf'];
 }
 
+// Ô ẩn chứa mã CSRF, chèn vào mọi form POST
 function csrf_field(): string
 {
     return '<input type="hidden" name="_csrf" value="' . e(csrf_token()) . '">';
@@ -63,6 +69,7 @@ function csrf_check(): void
     }
 }
 
+// Yêu cầu hiện tại có phải gửi form (POST) không
 function is_post(): bool
 {
     return ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST';
@@ -70,11 +77,13 @@ function is_post(): bool
 
 /* ---------- Thông báo một lần (flash) ---------- */
 
+// Lưu thông báo để hiện ở lần tải trang kế tiếp
 function flash(string $type, string $msg): void
 {
     $_SESSION['flash'][] = [$type, $msg];
 }
 
+// In các thông báo đang chờ rồi xóa khỏi phiên
 function flash_html(): string
 {
     $out = '';
@@ -87,11 +96,13 @@ function flash_html(): string
 
 /* ---------- Nhật ký hệ thống (chỉ ghi thêm) ---------- */
 
+// Địa chỉ IP người dùng (ghi vào nhật ký)
 function client_ip(): string
 {
     return substr($_SERVER['REMOTE_ADDR'] ?? '', 0, 45);
 }
 
+// Ghi một dòng nhật ký hệ thống: ai, làm gì, với đối tượng nào
 function write_log(string $action, ?string $object = null, ?string $detail = null, ?array $actor = null): void
 {
     $actor ??= current_user();
@@ -104,6 +115,7 @@ function write_log(string $action, ?string $object = null, ?string $detail = nul
 
 /* ---------- Nhãn trạng thái ---------- */
 
+// Bảng nhãn hiển thị cho các giá trị trạng thái trong CSDL: [mã => nhãn] hoặc [mã => [nhãn, màu]] (g xanh, y vàng, r đỏ)
 const LABELS = [
     'vai_tro'      => ['admin' => 'Quản trị viên', 'giaovien' => 'Giáo viên', 'hocsinh' => 'Học sinh'],
     'tk'           => ['hoat_dong' => ['Hoạt động', 'g'], 'bi_khoa' => ['Bị khóa', 'r']],
@@ -118,6 +130,7 @@ const LABELS = [
     'dn'           => ['cho_xu_ly' => ['Chờ xử lý', 'y'], 'da_duyet' => ['Đã duyệt', 'g'], 'tu_choi' => ['Từ chối', 'r'], 'da_rut' => ['Đã rút', '']],
 ];
 
+// Nhãn nhỏ có màu
 function tag(string $text, string $cls = ''): string
 {
     return '<span class="tag ' . e($cls) . '">' . e($text) . '</span>';
@@ -131,6 +144,7 @@ function status_tag(string $group, ?string $value): string
     return is_array($v) ? tag($v[0], $v[1]) : e($v);
 }
 
+// Nhãn chữ (không màu) của một giá trị trạng thái
 function label(string $group, ?string $value): string
 {
     $v = LABELS[$group][$value ?? ''] ?? $value;
@@ -139,18 +153,22 @@ function label(string $group, ?string $value): string
 
 /* ---------- Ngày giờ ---------- */
 
+// Định dạng ngày giờ để hiển thị, rỗng thì in dấu —
 function fmt_date(?string $d, string $f = 'd/m/Y'): string
 {
     return $d ? date($f, strtotime($d)) : '—';
 }
 
+// Cắt giờ về dạng HH:MM
 function fmt_time(?string $t): string
 {
     return $t ? substr($t, 0, 5) : '';
 }
 
+// Tên thứ theo date('w') (0 = Chủ nhật)
 const THU = ['Chủ nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'];
 
+// "Thứ 2, 07/12" cho một ngày
 function thu_ngay(string $d): string
 {
     return THU[(int)date('w', strtotime($d))] . ', ' . date('d/m', strtotime($d));
@@ -179,6 +197,7 @@ const CA_HOC = [
 /** Thứ trong tuần theo ISO (1 = Thứ 2 … 7 = Chủ nhật). */
 const THU_TUAN = [1 => 'T2', 2 => 'T3', 3 => 'T4', 4 => 'T5', 5 => 'T6', 6 => 'T7', 7 => 'CN'];
 
+// Nhãn của một ca: "Ca 1 · 08:00–09:30"
 function ca_label(int $ca): string
 {
     return isset(CA_HOC[$ca]) ? 'Ca ' . $ca . ' · ' . CA_HOC[$ca][0] . '–' . CA_HOC[$ca][1] : '';
@@ -212,6 +231,7 @@ function thu_text(?string $thu): string
  */
 function week_grid(array $sessions, string $monday): string
 {
+    // Xếp từng buổi vào ô [ngày trong tuần][ca]
     $cells = [];
     $starts = array_column(CA_HOC, 0);
     foreach ($sessions as $s) {
@@ -223,12 +243,14 @@ function week_grid(array $sessions, string $monday): string
         foreach ($starts as $i => $from) if ($start >= $from) $slot = $i + 1;
         $cells[$day][$slot][] = $s;
     }
+    // Dòng tiêu đề: các ngày trong tuần
     $today = date('Y-m-d');
     $h = '<div class="week"><div></div>';
     for ($d = 0; $d < 7; $d++) {
         $date = date('Y-m-d', strtotime("$monday +$d day"));
         $h .= '<div class="h">' . THU[($d + 1) % 7] . ' <span class="note">' . date('d/m', strtotime($date)) . '</span></div>';
     }
+    // Mỗi ca một hàng, mỗi ngày một ô; tô đậm cột hôm nay
     foreach (CA_HOC as $i => [$from, $to]) {
         $h .= '<div class="ca">Ca ' . $i . '<br><span class="note">' . $from . '–' . $to . '</span></div>';
         for ($d = 0; $d < 7; $d++) {
