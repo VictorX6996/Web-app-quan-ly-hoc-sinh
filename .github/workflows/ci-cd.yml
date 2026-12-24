@@ -110,9 +110,9 @@ jobs:
       - name: Cập nhật máy quản trị rồi lần lượt từng khách
         run: |
           loc=$(az vm show -g rg-songka-quantri -n vm-quantri --query location -o tsv)
-          az vm run-command create -g rg-songka-quantri --vm-name vm-quantri -n phathanh -l "$loc" --timeout-in-seconds 3300 -o none \
+          az vm run-command create -g rg-songka-quantri --vm-name vm-quantri --run-command-name phathanh -l "$loc" --timeout-in-seconds 3300 -o none \
             --script "# lượt $GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT
           bash /opt/songka/bin/capnhat_quantri.sh $V"
-          az vm run-command show -g rg-songka-quantri --vm-name vm-quantri -n phathanh --expand instanceView --query instanceView -o json > kq.json
+          az vm run-command show -g rg-songka-quantri --vm-name vm-quantri --run-command-name phathanh --instance-view --query instanceView -o json > kq.json
           jq -r '"Trạng thái: \(.executionState), mã thoát: \(.exitCode)", .output, .error' kq.json
           jq -e '.executionState == "Succeeded" and .exitCode == 0' kq.json > /dev/null
