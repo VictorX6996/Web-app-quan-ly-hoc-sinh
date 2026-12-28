@@ -119,6 +119,18 @@ return [
         $id = downgrade_request($k['id'], 'vm', 'Standard_B2ats_v2', $c); jobs_tick($c); eq('loi', q_val('SELECT trang_thai FROM tac_vu WHERE id = ?', [$id])); eq('Standard_B2als_v2', tenant_get($k['id'])['vm_ma']);
         eq(false, job_retry($id)); $c->fail = []; downgrade_request($k['id'], 'vm', 'Standard_B2ats_v2', $c); jobs_tick($c); jobs_tick($c); eq('Standard_B2ats_v2', tenant_get($k['id'])['vm_ma']);
     },
+    'khách tự hạ: chặn khi quá hạn hoặc RAM không vừa, người vận hành vẫn hạ được' => function () use ($jobs) {
+        $k = make_tenant('hd'); q("UPDATE khach SET vm_ma = 'Standard_B2als_v2' WHERE id = ?", [$k['id']]); $c = new FakeCloud; $g = fn() => tenant_get($k['id']);
+        q('INSERT INTO so_lieu (khach_id, luc, vm_ram) VALUES (?, NOW(), 40)', [$k['id']]);
+        throws(DomainException::class, fn() => downgrade_by_tenant($g(), 'vm', 'Standard_B2ats_v2', $c), 'RAM');
+        q('UPDATE so_lieu SET vm_ram = 15 WHERE khach_id = ?', [$k['id']]); q('UPDATE khach SET ky_den = CURDATE() - INTERVAL 1 DAY WHERE id = ?', [$k['id']]);
+        throws(DomainException::class, fn() => downgrade_by_tenant($g(), 'vm', 'Standard_B2ats_v2', $c), 'quá hạn'); q('UPDATE khach SET ky_den = CURDATE() + INTERVAL 9 DAY WHERE id = ?', [$k['id']]);
+        throws(DomainException::class, fn() => downgrade_by_tenant($g(), 'luu_tru', 'gb20', $c), 'Dung lượng'); eq(0, $jobs($k['id'])); eq(null, downgrade_status($k['id']));
+        downgrade_by_tenant($g(), 'vm', 'Standard_B2ats_v2', $c); eq('cho', downgrade_status($k['id'])['trang_thai']); throws(DomainException::class, fn() => downgrade_by_tenant($g(), 'vm', 'Standard_B2ats_v2', $c), 'tác vụ');
+        $c->fail['resizeVm'] = new RuntimeException('bí mật Azure'); jobs_tick($c); eq('loi', downgrade_status($k['id'])['trang_thai']); lacks('bí mật', json_encode(downgrade_status($k['id']), JSON_UNESCAPED_UNICODE));
+        q('UPDATE so_lieu SET vm_ram = 40 WHERE khach_id = ?', [$k['id']]); $c->fail = []; downgrade_request($k['id'], 'vm', 'Standard_B2ats_v2', $c); jobs_tick($c); jobs_tick($c);
+        eq('Standard_B2ats_v2', $g()['vm_ma']); eq(null, downgrade_status($k['id']));
+    },
     'cảnh báo khi RAM đang dùng không vừa mức mới' => function () {
         $p = prices('vm'); $a = $p['Standard_B2als_v2']; $b = $p['Standard_B2ats_v2'];
         has('1,6 GB', downgrade_warning($a, $b, 40.0)); eq('', downgrade_warning($a, $b, 15.0)); has('Chưa có số liệu', downgrade_warning($a, $b, null));

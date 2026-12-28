@@ -1,5 +1,5 @@
 <?php
-// Hạ cấp máy web và database. Chỉ người vận hành đặt được; không lập hóa đơn, không hoàn tiền kỳ đang dùng.
+// Hạ cấp máy web và database. Người vận hành hoặc chính khách đặt được; không lập hóa đơn, không hoàn tiền kỳ đang dùng.
 // Dung lượng database không hạ được: Azure chỉ cho tăng.
 const HA_CAP_LOAI = ['vm', 'db'];
 
@@ -50,4 +50,28 @@ function downgrade_request(int $khachId, string $loai, string $ma, Cloud $c): in
         $check(q_one('SELECT * FROM khach WHERE id = ? FOR UPDATE', [$khachId]));
         return job_push($khachId, 'ha_cap', ['loai' => $loai, 'ma' => $ma]);
     });
+}
+
+/** RAM đang dùng không vừa RAM của mức mới: khách không được tự hạ, phải nhờ người vận hành. */
+function downgrade_too_small(array $cur, array $new, ?float $ram): bool
+{
+    return $ram !== null && $ram * (float)$cur['ram_gb'] / 100 >= (float)$new['ram_gb'];
+}
+
+/** Khách tự hạ cấp: thêm điều kiện còn hạn và RAM đang dùng phải vừa mức mới. */
+function downgrade_by_tenant(array $k, string $loai, string $ma, Cloud $c): int
+{
+    if ($k['ky_den'] < date('Y-m-d')) throw new DomainException('Dịch vụ đã quá hạn. Vui lòng thanh toán hóa đơn tháng trước khi hạ cấp.');
+    if (in_array($loai, HA_CAP_LOAI, true) && ($m = downgrade_options($k, $loai)[$ma] ?? null) && downgrade_too_small(prices($loai)[$k[MUC_COT[$loai]]], $m, tenant_usage($k)[$loai . '_ram']))
+        throw new DomainException('RAM đang dùng nhiều hơn RAM của mức này nên không tự hạ được. Vui lòng liên hệ nhà cung cấp.');
+    return downgrade_request((int)$k['id'], $loai, $ma, $c);
+}
+
+/** Lần hạ cấp gần nhất để báo cho khách: đang chờ/đang chạy, hoặc vừa lỗi trong 24 giờ. Không kèm lỗi chi tiết của Azure. */
+function downgrade_status(int $khachId): ?array
+{
+    $j = q_one("SELECT du_lieu, trang_thai, xong_luc >= NOW() - INTERVAL 1 DAY moi FROM tac_vu WHERE khach_id = ? AND loai = 'ha_cap' ORDER BY id DESC LIMIT 1", [$khachId]);
+    if (!$j || $j['trang_thai'] === 'xong' || ($j['trang_thai'] === 'loi' && !$j['moi'])) return null;
+    $d = json_decode($j['du_lieu'], true); $m = prices($d['loai'])[$d['ma']] ?? null;
+    return ['trang_thai' => $j['trang_thai'], 'mo_ta' => MUC_TEN[$d['loai']] . ' → ' . ($m ? spec_text($m) : $d['ma'])];
 }

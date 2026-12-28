@@ -76,7 +76,7 @@ Web quản trị → **Khách hàng → Tạo khách mới**. Ghi lại mật kh
 | Việc | Cách làm |
 |---|---|
 | Khách nâng RAM/CPU/dung lượng | Khách vào **Gói dịch vụ** → chọn mức → quét QR. Bạn thấy tiền về thì vào **Hóa đơn** → **Đã nhận tiền**; hệ thống tự nâng cấp |
-| Hạ RAM/CPU | **Khách hàng** → mã khách → **Hạ cấp**. Chỉ người vận hành làm được; giá mới tính từ kỳ sau, không hoàn tiền kỳ đang dùng |
+| Hạ RAM/CPU | Khách tự bấm ở **Gói dịch vụ** → **Hạ cấp**, hoặc bạn bấm ở **Khách hàng** → mã khách → **Hạ cấp**. RAM đang dùng không vừa mức mới thì chỉ bạn hạ được. Giá mới tính từ kỳ sau, không hoàn tiền kỳ đang dùng |
 | Ra phiên bản mới | Đưa mã lên `main`. Mỗi khách được sao lưu, cập nhật, kiểm tra; lỗi thì tự quay lại bản cũ và dừng, khách sau không bị đụng tới |
 | Đổi cấu trúc database | Thêm tệp `database/migrations/002_ten.sql` (số tăng dần), không sửa tệp cũ |
 | Khách không trả tiền | **Khách hàng → Tạm khóa**. Dữ liệu còn nguyên, bấm **Mở lại** khi cần |

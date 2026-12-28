@@ -38,7 +38,7 @@ return [
         foreach (q_all('SELECT * FROM tac_vu') as $j) { lacks($pw['kha'], json_encode($j)); lacks($e['DB_PASS'], json_encode($j)); }
     },
     'API: thiếu hoặc sai token bị từ chối' => function () use ($api) {
-        foreach ([null, 'abc', str_repeat('0', 64)] as $t) foreach (['trangthai' => 'GET', 'nangcap' => 'POST', 'nhiptim' => 'POST'] as $p => $m) eq(401, $api($m, $p, $t, $m === 'POST' ? [] : null)[0]);
+        foreach ([null, 'abc', str_repeat('0', 64)] as $t) foreach (['trangthai' => 'GET', 'nangcap' => 'POST', 'hacap' => 'POST', 'nhiptim' => 'POST'] as $p => $m) eq(401, $api($m, $p, $t, $m === 'POST' ? [] : null)[0]);
     },
     'nhịp tim đầu tiên chuyển khách sang hoạt động' => function () use ($tenv) {
         eq('dang_tao', q_val("SELECT trang_thai FROM khach WHERE ma = 'kha'"));
@@ -72,6 +72,15 @@ return [
         $sa->post('khach.php?ma=kha', ['action' => 'ha_cap', 'id' => $id, 'loai' => 'vm', 'ma' => 'Standard_B2ats_v2']); has('Hạ cấp tài nguyên', $sa->body); $worker();
         eq('Standard_B2ats_v2', q_val("SELECT vm_ma FROM khach WHERE ma = 'kha'")); eq(1, (int)q_val("SELECT COUNT(*) FROM nhat_ky WHERE hanh_dong = 'Hạ cấp tài nguyên' AND doi_tuong = 'kha'"));
         q("UPDATE khach SET vm_ma = 'Standard_B1s' WHERE ma = 'khb'"); $sa->get('khach.php?ma=khb'); has('mức thấp nhất', $sa->body); q("UPDATE khach SET vm_ma = 'Standard_B2ats_v2' WHERE ma = 'khb'");
+    },
+    'khách tự hạ cấp ở Gói dịch vụ: chỉ đổi chính mình' => function () use ($tenv, $worker, $api, $tok, $sa) {
+        q("UPDATE khach SET vm_ma = 'Standard_B2als_v2'"); $kb = q_val("SELECT id FROM khach WHERE ma = 'khb'");
+        eq(405, $api('GET', 'hacap', $tok('kha'))[0]); eq(422, $api('POST', 'hacap', $tok('kha'), ['loai' => ['x'], 'ma' => 'x'])[0]); eq(422, $api('POST', 'hacap', $tok('kha'), ['loai' => 'luu_tru', 'ma' => 'gb20'])[0]);
+        $w = new Web(serve($tenv('kha'))); $w->login('admin', 'Moi12345'); $w->get('admin/goidichvu.php'); has('Hạ cấp', $w->body); has('value="Standard_B2ats_v2"', $w->body);
+        $w->post('admin/goidichvu.php', ['action' => 'ha_cap', 'loai' => 'vm', 'ma' => 'Standard_B2ats_v2', 'khach_id' => $kb]); has('Đã nhận yêu cầu hạ cấp', $w->body); has('Đang hạ cấp', $w->body);
+        $worker(); $w->get('admin/goidichvu.php'); lacks('Đang hạ cấp', $w->body); has('2 vCPU · 1 GB RAM', $w->body);
+        eq('Standard_B2ats_v2', q_val("SELECT vm_ma FROM khach WHERE ma = 'kha'")); eq('Standard_B2als_v2', q_val("SELECT vm_ma FROM khach WHERE ma = 'khb'"));
+        eq(1, (int)q_val("SELECT COUNT(*) FROM nhat_ky WHERE hanh_dong = 'Khách đặt hạ cấp' AND doi_tuong = 'kha'")); q("UPDATE khach SET vm_ma = 'Standard_B2ats_v2'");
     },
     'web quản trị tắt: khách vẫn dùng bình thường, chỉ trang gói báo lỗi' => function () use ($tenv) {
         $f = TMP . '/tat.env'; file_put_contents($f, preg_replace('/^CONTROL_URL=.*$/m', 'CONTROL_URL=http://127.0.0.1:9', file_get_contents($tenv('kha'))));
