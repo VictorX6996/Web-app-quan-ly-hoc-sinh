@@ -45,10 +45,8 @@ function invoice_upgrade(int $khachId, string $loai, string $ma): array
         if ($k['ky_den'] < date('Y-m-d')) throw new DomainException('Dịch vụ đã quá hạn. Vui lòng thanh toán hóa đơn tháng trước khi nâng cấp.');
         [$tien, $new] = upgrade_quote($k, $loai, $ma);
         // Còn hóa đơn chờ trả, hoặc đã trả nhưng chưa nâng xong
-        if (q_val("SELECT 1 FROM hoa_don h LEFT JOIN tac_vu t ON t.hoa_don_id = h.id WHERE h.khach_id = ? AND h.loai = 'nang_cap' AND h.muc_loai = ?
-                   AND (h.trang_thai = 'cho_tt' OR (h.trang_thai = 'da_tt' AND t.trang_thai <> 'xong')) LIMIT 1", [$khachId, $loai])) {
-            throw new DomainException(MUC_TEN[$loai] . ' đang có một yêu cầu nâng cấp đang chờ xử lý.');
-        }
+        if (upgrade_pending($khachId, $loai)) throw new DomainException(MUC_TEN[$loai] . ' đang có một yêu cầu nâng cấp đang chờ xử lý.');
+        if (downgrade_pending($khachId)) throw new DomainException('Đang hạ cấp tài nguyên. Vui lòng chờ xong rồi đặt nâng cấp.');
         return invoice_insert(['khach_id' => $khachId, 'loai' => 'nang_cap', 'muc_loai' => $loai, 'muc_ma' => $ma, 'so_tien' => $tien,
             'mo_ta' => 'Nâng cấp ' . mb_strtolower(MUC_TEN[$loai]) . ' lên ' . spec_text($new) . ' đến hết kỳ ' . date('d/m/Y', strtotime($k['ky_den']))]);
     });
@@ -70,6 +68,7 @@ function invoice_paid(int $id, int $adminId): bool
                 AND (h.trang_thai = 'cho_tt' OR (h.trang_thai = 'da_tt' AND t.trang_thai <> 'xong')) LIMIT 1", [$k['id']]))) {
             throw new DomainException("Hóa đơn nâng cấp $cho chưa xong. Hãy xác nhận hoặc hủy, chờ nâng cấp xong rồi gia hạn: tiền tháng có thể thay đổi.");
         }
+        if ($h['loai'] === 'hang_thang' && downgrade_pending((int)$k['id'])) throw new DomainException('Khách đang được hạ cấp. Chờ xong rồi gia hạn: tiền tháng sẽ thay đổi.');
         q("UPDATE hoa_don SET trang_thai = 'da_tt', tra_luc = NOW(), xac_nhan_boi = ? WHERE id = ?", [$adminId, $id]);
         if ($h['loai'] === 'nang_cap') job_push((int)$h['khach_id'], 'nang_cap', ['loai' => $h['muc_loai'], 'ma' => $h['muc_ma']], $id);
         else q('UPDATE khach SET ky_tu = ?, ky_den = ? WHERE id = ?', [$h['ky_tu'], $h['ky_den'], $h['khach_id']]);

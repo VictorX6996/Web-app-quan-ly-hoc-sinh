@@ -1,5 +1,5 @@
 <?php
-// Khách hàng: tạo mới, xem chi tiết, tạm khóa, mở lại. Không có nút xóa: xóa máy và database làm thủ công để tránh mất dữ liệu.
+// Khách hàng: tạo mới, xem chi tiết, hạ cấp, tạm khóa, mở lại. Không có nút xóa: xóa máy và database làm thủ công để tránh mất dữ liệu.
 require __DIR__ . '/lib/boot.php';
 $me = require_operator();
 $slip = null; $old = [];
@@ -32,6 +32,12 @@ if (is_post()) {
         $slip = [tenant_get($k['id']), $pw];
     } else {
         if ($act === 'chay_lai') flash(job_retry((int)post_int('tac_vu')) ? 'ok' : 'err', 'Đã xử lý yêu cầu chạy lại tác vụ.');
+        if ($k && $act === 'ha_cap') {
+            $loai = post_str('loai', 10); $muc = post_str('ma', 40);
+            try {
+                if (guarded(fn() => downgrade_request($k['id'], $loai, $muc, cloud()))) { audit(CT_LABEL['tv_loai']['ha_cap'], $k['ma'], MUC_TEN[$loai] . ' → ' . $muc); flash('ok', "Đã đưa vào hàng đợi: Hạ cấp tài nguyên {$k['ma']}."); }
+            } catch (RuntimeException $e) { flash('err', 'Chưa hỏi được Azure, chưa thay đổi gì: ' . $e->getMessage()); }
+        }
         if ($k && ($act === 'tam_khoa' && $k['trang_thai'] === 'hoat_dong' || $act === 'mo_lai' && $k['trang_thai'] === 'tam_khoa')) {
             if (q_val("SELECT 1 FROM tac_vu WHERE khach_id = ? AND loai = ? AND trang_thai IN ('cho','dang_chay')", [$id, $act])) flash('err', 'Yêu cầu này đang được xử lý.');
             else { job_push($id, $act); audit(CT_LABEL['tv_loai'][$act], $k['ma']); flash('ok', 'Đã đưa vào hàng đợi: ' . CT_LABEL['tv_loai'][$act] . " {$k['ma']}."); }
@@ -58,6 +64,16 @@ if ($slip) {
         . '</a></dd><dt>Khu vực</dt><dd>' . e($k['khu_vuc']) . '</dd><dt>Phiên bản</dt><dd>' . e($k['phien_ban'] ?? '—') . '</dd><dt>Kỳ hiện tại</dt><dd>' . e(fmt_date($k['ky_tu']) . ' – ' . fmt_date($k['ky_den'])) . '</dd><dt>Tín hiệu cuối</dt><dd>' . e(fmt_date($k['nhip_cuoi'], 'H:i d/m/Y')) . '</dd></dl>', $btn)
         . panel('Mức sử dụng', usage_panel(tenant_usage($k))) . '</div>';
     echo panel('Gói đang dùng · ' . money(tenant_price($k)) . '/tháng', table(['Tài nguyên', 'Mức', 'Giá tháng'], array_map(fn($l) => [e(MUC_TEN[$l]), e(($m = $p($l)) ? spec_text($m) : '—'), e(money($m['gia_thang'] ?? 0))], array_keys(MUC_COT))));
+    if ($k['trang_thai'] === 'hoat_dong') {
+        $u = tenant_usage($k); $rows = [];
+        foreach (HA_CAP_LOAI as $l) foreach (downgrade_options($k, $l) as $m) {
+            $w = downgrade_warning($p($l), $m, $u[$l . '_ram']);
+            $rows[] = [e(MUC_TEN[$l]), e($m['ten']) . '<br><small class="note">' . e(spec_text($m)) . '</small>', e(money($m['gia_thang'])), '<span class="note">' . e($w) . '</span>',
+                action_button('ha_cap', ['id' => $k['id'], 'loai' => $l, 'ma' => $m['ma']], 'Hạ cấp', 'btn sm ghost', 'Hạ ' . mb_strtolower(MUC_TEN[$l]) . " của {$k['ma']} xuống " . spec_text($m) . '? ' . ($w ? "$w " : '') . 'Website sẽ gián đoạn trong lúc đổi. Không hoàn tiền kỳ đang dùng.')];
+        }
+        echo panel('Hạ cấp', table(['Tài nguyên', 'Mức mới', 'Giá tháng', 'Lưu ý', ''], $rows, 'Máy web và database đang ở mức thấp nhất.')
+            . '<p class="note">Giá mới áp dụng từ kỳ sau, không hoàn tiền kỳ đang dùng. Dữ liệu giữ nguyên. Dung lượng database không giảm được.</p>');
+    }
     echo panel('Hóa đơn', table(['Số', 'Nội dung', 'Số tiền', 'Trạng thái'], array_map(fn($h) => ['<a href="' . e(url('hoadon.php?id=' . $h['id'])) . '">' . e($h['so']) . '</a>', e($h['mo_ta']), e(money((int)$h['so_tien'])), ct_tag('hd', $h['trang_thai'])],
         q_all('SELECT * FROM hoa_don WHERE khach_id = ? ORDER BY id DESC LIMIT 20', [$k['id']])), 'Chưa có hóa đơn.'));
     echo panel('Tác vụ', jobs_table(q_all('SELECT t.*, k.ma FROM tac_vu t JOIN khach k ON k.id = t.khach_id WHERE t.khach_id = ? ORDER BY t.id DESC LIMIT 20', [$k['id']])));

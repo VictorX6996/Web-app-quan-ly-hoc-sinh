@@ -4,7 +4,7 @@ declare(strict_types=1);
 require dirname(__DIR__) . '/config.php';
 ini_set('display_errors', '0');
 require APP_ROOT . '/includes/db.php';
-foreach (['cloud', 'gia', 'khach', 'hoadon', 'tacvu', 'phathanh', 'vietqr', 'qr'] as $f) require_once dirname(__DIR__) . "/lib/$f.php";
+foreach (['cloud', 'gia', 'khach', 'hoadon', 'hacap', 'tacvu', 'phathanh', 'vietqr', 'qr'] as $f) require_once dirname(__DIR__) . "/lib/$f.php";
 
 function api_out(int $code, array $d): never
 {

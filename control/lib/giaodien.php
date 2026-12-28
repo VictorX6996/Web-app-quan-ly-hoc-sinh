@@ -5,7 +5,7 @@ const CT_LABEL = [
     'khach'  => ['dang_tao' => ['Đang tạo', 'y'], 'hoat_dong' => ['Hoạt động', 'g'], 'tam_khoa' => ['Tạm khóa', 'r'], 'loi' => ['Tạo lỗi', 'r']],
     'hd'     => ['cho_tt' => ['Chờ thanh toán', 'y'], 'da_tt' => ['Đã thanh toán', 'g'], 'da_huy' => ['Đã hủy', '']],
     'tv'     => ['cho' => ['Đang chờ', 'y'], 'dang_chay' => ['Đang chạy', 'y'], 'xong' => ['Xong', 'g'], 'loi' => ['Lỗi', 'r']],
-    'tv_loai' => ['tao' => 'Tạo máy và database', 'nang_cap' => 'Nâng cấp tài nguyên', 'tam_khoa' => 'Tạm khóa', 'mo_lai' => 'Mở lại', 'cap_nhat' => 'Cập nhật phiên bản'],
+    'tv_loai' => ['tao' => 'Tạo máy và database', 'nang_cap' => 'Nâng cấp tài nguyên', 'ha_cap' => 'Hạ cấp tài nguyên', 'tam_khoa' => 'Tạm khóa', 'mo_lai' => 'Mở lại', 'cap_nhat' => 'Cập nhật phiên bản'],
     'pb'     => ['dang_phat_hanh' => ['Đang phát hành', 'y'], 'xong' => ['Xong', 'g'], 'loi' => ['Dừng do lỗi', 'r']],
 ];
 
@@ -69,6 +69,6 @@ function jobs_table(array $rows): string
         return [e(date('H:i d/m', strtotime($j['tao_luc']))), '<a href="' . e(url('khach.php?ma=' . $j['ma'])) . '">' . e($j['ma']) . '</a>',
             e(CT_LABEL['tv_loai'][$j['loai']]) . ($x ? '<br><small class="note">' . e($x) . '</small>' : ''), ct_tag('tv', $j['trang_thai']),
             '<span class="note">' . e(mb_substr((string)$j['loi'], 0, 300)) . '</span>',
-            $j['trang_thai'] === 'loi' && !in_array($j['loai'], ['tao', 'cap_nhat'], true) ? action_button('chay_lai', ['tac_vu' => $j['id']], 'Chạy lại') : ''];
+            $j['trang_thai'] === 'loi' && !in_array($j['loai'], ['tao', 'cap_nhat', 'ha_cap'], true) ? action_button('chay_lai', ['tac_vu' => $j['id']], 'Chạy lại') : ''];
     }, $rows), 'Chưa có tác vụ.');
 }

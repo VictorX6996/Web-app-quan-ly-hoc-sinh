@@ -8,7 +8,7 @@ function control_boot(string $name): string
     putenv("SONGKA_ENV_FILE=$env");
     require_once ROOT . '/control/config.php';
     foreach (['db', 'migrate'] as $f) require_once APP_ROOT . "/includes/$f.php";
-    foreach (['cloud', 'gia', 'khach', 'hoadon', 'tacvu', 'phathanh', 'vietqr', 'qr'] as $f) require_once APP_ROOT . "/control/lib/$f.php";
+    foreach (['cloud', 'gia', 'khach', 'hoadon', 'hacap', 'tacvu', 'phathanh', 'vietqr', 'qr'] as $f) require_once APP_ROOT . "/control/lib/$f.php";
     migrate(db(), 'khach');
     return $env;
 }

@@ -66,6 +66,13 @@ return [
         eq('Standard_B2als_v2', q_val("SELECT vm_ma FROM khach WHERE ma = 'kha'")); eq('Standard_B2ats_v2', q_val("SELECT vm_ma FROM khach WHERE ma = 'khb'"));
         $w->get('admin/goidichvu.php'); has('2 vCPU · 4 GB RAM', $w->body); has('Đã nâng cấp', $w->body);
     },
+    'hạ cấp từ trang khách: chỉ đổi khách được chọn, có ghi nhật ký' => function () use ($sa, $worker) {
+        $id = q_val("SELECT id FROM khach WHERE ma = 'kha'"); $sa->get('khach.php?ma=kha'); has('Hạ cấp', $sa->body); has('value="Standard_B2ats_v2"', $sa->body);
+        $sa->post('khach.php?ma=kha', ['action' => 'ha_cap', 'id' => $id, 'loai' => 'vm', 'ma' => 'Standard_B2als_v2']); has('thấp hơn', $sa->body);
+        $sa->post('khach.php?ma=kha', ['action' => 'ha_cap', 'id' => $id, 'loai' => 'vm', 'ma' => 'Standard_B2ats_v2']); has('Hạ cấp tài nguyên', $sa->body); $worker();
+        eq('Standard_B2ats_v2', q_val("SELECT vm_ma FROM khach WHERE ma = 'kha'")); eq(1, (int)q_val("SELECT COUNT(*) FROM nhat_ky WHERE hanh_dong = 'Hạ cấp tài nguyên' AND doi_tuong = 'kha'"));
+        q("UPDATE khach SET vm_ma = 'Standard_B1s' WHERE ma = 'khb'"); $sa->get('khach.php?ma=khb'); has('mức thấp nhất', $sa->body); q("UPDATE khach SET vm_ma = 'Standard_B2ats_v2' WHERE ma = 'khb'");
+    },
     'web quản trị tắt: khách vẫn dùng bình thường, chỉ trang gói báo lỗi' => function () use ($tenv) {
         $f = TMP . '/tat.env'; file_put_contents($f, preg_replace('/^CONTROL_URL=.*$/m', 'CONTROL_URL=http://127.0.0.1:9', file_get_contents($tenv('kha'))));
         $w = new Web(serve($f)); $w->login('admin', 'Moi12345'); eq(200, $w->get('admin/index.php')->code); has('Gói dịch vụ', $w->body);

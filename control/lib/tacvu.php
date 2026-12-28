@@ -9,10 +9,10 @@ function job_push(int $khachId, string $loai, array $duLieu = [], ?int $hoaDonId
     return (int)db()->lastInsertId();
 }
 
-/** Chạy lại tác vụ lỗi (trừ tác vụ tạo khách: cần mật khẩu mới, xem tenant_provision). */
+/** Chạy lại tác vụ lỗi (trừ tạo khách: cần mật khẩu mới, xem tenant_provision; trừ hạ cấp: đặt lại để được kiểm tra lại từ đầu). */
 function job_retry(int $id): bool
 {
-    return q("UPDATE tac_vu SET trang_thai = 'cho', lan_thu = 0, thu_lai_luc = NULL, loi = NULL, thao_tac = NULL WHERE id = ? AND trang_thai = 'loi' AND loai <> 'tao'", [$id])->rowCount() > 0;
+    return q("UPDATE tac_vu SET trang_thai = 'cho', lan_thu = 0, thu_lai_luc = NULL, loi = NULL, thao_tac = NULL WHERE id = ? AND trang_thai = 'loi' AND loai NOT IN ('tao','ha_cap')", [$id])->rowCount() > 0;
 }
 
 /** Tạo máy cho khách: gọi ngay vì mật khẩu chỉ có trong yêu cầu này, không được lưu vào hàng đợi. */
@@ -37,7 +37,7 @@ function job_start(Cloud $c, array $j): ?string
 {
     $k = tenant_get((int)$j['khach_id']); $d = json_decode($j['du_lieu'], true);
     return match ($j['loai']) {
-        'nang_cap' => match ($d['loai']) {
+        'nang_cap', 'ha_cap' => match ($d['loai']) {
             'vm'      => $c->resizeVm($k, $d['ma']),
             'db'      => $c->resizeDb($k, $d['ma']),
             'luu_tru' => $c->growStorage($k, (int)(prices('luu_tru')[$d['ma']]['gb'] ?? throw new RuntimeException('Mức dung lượng không còn trong bảng giá.'))),
@@ -54,7 +54,7 @@ function job_done(array $j): void
 {
     ctx(function () use ($j) {
         $kid = (int)$j['khach_id']; $d = json_decode($j['du_lieu'], true);
-        if ($j['loai'] === 'nang_cap') {
+        if (in_array($j['loai'], ['nang_cap', 'ha_cap'], true)) {
             q('UPDATE khach SET ' . MUC_COT[$d['loai']] . ' = ? WHERE id = ?', [$d['ma'], $kid]);
             // Hóa đơn tháng sau đã lập theo giá cũ thì tính lại
             q("UPDATE hoa_don SET so_tien = ? WHERE khach_id = ? AND loai = 'hang_thang' AND trang_thai = 'cho_tt' AND ky_tu >= (SELECT ky_den FROM khach WHERE id = ?)", [tenant_price(tenant_get($kid)), $kid, $kid]);

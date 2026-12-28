@@ -94,6 +94,35 @@ return [
         $k = make_tenant('khoa'); $u = invoice_upgrade($k['id'], 'vm', 'Standard_B2als_v2'); q("UPDATE khach SET trang_thai = 'tam_khoa' WHERE id = ?", [$k['id']]);
         throws(DomainException::class, fn() => invoice_paid($u['id'], admin_id()), 'Mở lại'); eq('cho_tt', invoice_get($u['id'])['trang_thai']);
     },
+    'hạ cấp: đổi mức khi Azure xong, tính lại tháng sau, không lập hóa đơn' => function () use ($jobs) {
+        $k = make_tenant('ha', 5); q("UPDATE khach SET vm_ma = 'Standard_B2as_v2', db_ma = 'Standard_B2s' WHERE id = ?", [$k['id']]); invoice_monthly();
+        $m = (int)q_val("SELECT id FROM hoa_don WHERE khach_id = ?", [$k['id']]); $c = new FakeCloud;
+        downgrade_request($k['id'], 'vm', 'Standard_B2ats_v2', $c);
+        throws(DomainException::class, fn() => downgrade_request($k['id'], 'db', 'Standard_B1ms', $c), 'tác vụ');
+        throws(DomainException::class, fn() => invoice_upgrade($k['id'], 'vm', 'Standard_B4as_v2'), 'hạ cấp');
+        throws(DomainException::class, fn() => invoice_paid($m, admin_id()), 'hạ cấp');
+        jobs_tick($c); eq([['resizeVm', 'ha', 'Standard_B2ats_v2']], $c->calls); eq('Standard_B2as_v2', tenant_get($k['id'])['vm_ma'], 'Azure chưa xong thì chưa đổi');
+        jobs_tick($c); eq('Standard_B2ats_v2', tenant_get($k['id'])['vm_ma']); eq(tenant_price(tenant_get($k['id'])), (int)invoice_get($m)['so_tien']);
+        downgrade_request($k['id'], 'db', 'Standard_B1ms', $c); jobs_tick($c); jobs_tick($c); eq('Standard_B1ms', tenant_get($k['id'])['db_ma']);
+        eq(1, (int)q_val('SELECT COUNT(*) FROM hoa_don WHERE khach_id = ?', [$k['id']])); eq(2, $jobs($k['id'])); eq(true, invoice_paid($m, admin_id()));
+    },
+    'hạ cấp: chặn dung lượng, mức không thấp hơn, khách tạm khóa, nâng cấp dang dở, khu vực hết máy' => function () use ($jobs) {
+        $k = make_tenant('hb'); q("UPDATE khach SET vm_ma = 'Standard_B2als_v2', luu_tru_ma = 'gb64' WHERE id = ?", [$k['id']]); $c = new FakeCloud;
+        $no = fn(string $l, string $m, string $msg = '') => throws(DomainException::class, fn() => downgrade_request($k['id'], $l, $m, $c), $msg);
+        $no('luu_tru', 'gb32', 'Dung lượng'); $no('vm', 'Standard_B2als_v2', 'thấp hơn'); $no('vm', 'Standard_B4as_v2', 'thấp hơn'); $no('vm', 'khong-co'); $no('xx', 'x');
+        $h = invoice_upgrade($k['id'], 'vm', 'Standard_B2as_v2'); $no('vm', 'Standard_B2ats_v2', $h['so']); invoice_cancel($h['id'], admin_id());
+        $c->full = 'hết máy'; $no('vm', 'Standard_B2ats_v2', 'hết máy'); $c->full = null;
+        q("UPDATE khach SET trang_thai = 'tam_khoa' WHERE id = ?", [$k['id']]); $no('vm', 'Standard_B2ats_v2', 'hoạt động'); eq(0, $jobs($k['id']));
+    },
+    'hạ cấp lỗi: giữ mức cũ, không chạy lại tác vụ cũ mà đặt lại từ đầu' => function () {
+        $k = make_tenant('hc'); q("UPDATE khach SET vm_ma = 'Standard_B2als_v2' WHERE id = ?", [$k['id']]); $c = new FakeCloud; $c->fail['resizeVm'] = new RuntimeException('hỏng');
+        $id = downgrade_request($k['id'], 'vm', 'Standard_B2ats_v2', $c); jobs_tick($c); eq('loi', q_val('SELECT trang_thai FROM tac_vu WHERE id = ?', [$id])); eq('Standard_B2als_v2', tenant_get($k['id'])['vm_ma']);
+        eq(false, job_retry($id)); $c->fail = []; downgrade_request($k['id'], 'vm', 'Standard_B2ats_v2', $c); jobs_tick($c); jobs_tick($c); eq('Standard_B2ats_v2', tenant_get($k['id'])['vm_ma']);
+    },
+    'cảnh báo khi RAM đang dùng không vừa mức mới' => function () {
+        $p = prices('vm'); $a = $p['Standard_B2als_v2']; $b = $p['Standard_B2ats_v2'];
+        has('1,6 GB', downgrade_warning($a, $b, 40.0)); eq('', downgrade_warning($a, $b, 15.0)); has('Chưa có số liệu', downgrade_warning($a, $b, null));
+    },
     'tạm khóa và mở lại' => function () {
         $k = make_tenant('tk'); job_push($k['id'], 'tam_khoa'); $c = new FakeCloud; jobs_tick($c); jobs_tick($c); eq('tam_khoa', tenant_get($k['id'])['trang_thai']);
         job_push($k['id'], 'mo_lai'); jobs_tick($c); jobs_tick($c); eq('hoat_dong', tenant_get($k['id'])['trang_thai']);

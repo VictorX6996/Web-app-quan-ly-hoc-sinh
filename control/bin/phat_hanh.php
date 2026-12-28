@@ -5,7 +5,7 @@ declare(strict_types=1);
 if (PHP_SAPI !== 'cli') exit;
 require dirname(__DIR__) . '/config.php';
 require APP_ROOT . '/includes/db.php';
-foreach (['cloud', 'gia', 'khach', 'hoadon', 'tacvu', 'phathanh'] as $f) require_once dirname(__DIR__) . "/lib/$f.php";
+foreach (['cloud', 'gia', 'khach', 'hoadon', 'hacap', 'tacvu', 'phathanh'] as $f) require_once dirname(__DIR__) . "/lib/$f.php";
 $v = $argv[1] ?? '';
 rollout_start($v);
 echo "Bắt đầu phát hành $v\n";
