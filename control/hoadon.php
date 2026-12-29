@@ -19,7 +19,7 @@ if ($h) {
 } else {
     $tt = isset(CT_LABEL['hd'][get_str('tt')]) ? get_str('tt') : '';
     echo page_head('Hóa đơn') . '<div class="tools">' . implode(' ', array_map(fn($k, $t) => '<a class="btn sm' . ($k === $tt ? '' : ' ghost') . '" href="' . e(url('hoadon.php' . ($k ? "?tt=$k" : ''))) . '">' . e($t) . '</a>', ['', ...array_keys(CT_LABEL['hd'])], ['Tất cả', ...array_column(CT_LABEL['hd'], 0)])) . '</div>';
-    echo panel('Danh sách', table(['Số', 'Khách', 'Nội dung', 'Số tiền', 'Ngày lập', 'Trạng thái'], array_map(fn($h) => ['<a href="' . e(url('hoadon.php?id=' . $h['id'])) . '">' . e($h['so']) . '</a>', e($h['ma']), e($h['mo_ta']), e(money((int)$h['so_tien'])), e(fmt_date($h['tao_luc'])), ct_tag('hd', $h['trang_thai'])],
+    echo panel('Danh sách', table(['Số', 'Khách', 'Nội dung', 'Số tiền', 'Ngày lập', 'Trạng thái'], array_map(fn($h) => ['<a href="' . e(url('hoadon.php?id=' . $h['id'])) . '">' . e($h['so']) . '</a>', e(ma_hien($h['ma'])), e($h['mo_ta']), e(money((int)$h['so_tien'])), e(fmt_date($h['tao_luc'])), ct_tag('hd', $h['trang_thai'])],
         q_all("SELECT h.*, k.ma FROM hoa_don h JOIN khach k ON k.id = h.khach_id WHERE ? = '' OR h.trang_thai = ? ORDER BY h.id DESC LIMIT 200", [$tt, $tt])), 'Chưa có hóa đơn.'));
 }
 ct_footer();

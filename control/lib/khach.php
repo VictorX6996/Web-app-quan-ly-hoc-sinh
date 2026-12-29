@@ -14,10 +14,17 @@ function tenant_get(int $id): ?array
     return $k;
 }
 
+/** Mã ngẫu nhiên chưa dùng: kh + 6 chữ số. */
+function tenant_new_code(): string
+{
+    do $ma = sprintf('kh%06d', random_int(0, 999999)); while (q_val('SELECT 1 FROM khach WHERE ma = ?', [$ma]));
+    return $ma;
+}
+
 /** Ghi khách mới (chưa tạo máy). Trả về [khách, token gốc] – token chỉ có ở đây, CSDL chỉ giữ bản băm. */
 function tenant_create(array $d): array
 {
-    $ma = (string)($d['ma'] ?? ''); $ten = trim((string)($d['ten'] ?? ''));
+    $ma = strtolower(trim((string)($d['ma'] ?? ''))) ?: tenant_new_code(); $ten = trim((string)($d['ten'] ?? ''));
     if (!preg_match('/^[a-z][a-z0-9]{1,19}$/', $ma)) throw new DomainException('Mã khách gồm 2–20 chữ thường và số, bắt đầu bằng chữ.');
     // Tên được ghi vào tệp cấu hình trên máy khách: không cho ký tự điều khiển, dấu nháy, $
     if ($ten === '' || mb_strlen($ten) > 100 || preg_match('/[\x00-\x1F"\'\\\\$`]/u', $ten)) throw new DomainException('Tên khách từ 1 đến 100 ký tự, không dùng dấu nháy, \\ hoặc $.');
@@ -25,6 +32,10 @@ function tenant_create(array $d): array
     if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) throw new DomainException('Email không hợp lệ.');
     if (!in_array($d['khu_vuc'] ?? '', regions(), true)) throw new DomainException('Khu vực không nằm trong danh sách được phép.');
     if (q_val('SELECT 1 FROM khach WHERE ma = ?', [$ma])) throw new DomainException("Mã khách $ma đã có.");
+    if (($goi = (string)($d['goi'] ?? '')) !== '') {
+        $g = packages()[$goi] ?? throw new DomainException('Gói không hợp lệ.');
+        foreach (MUC_COT as $loai => $_) $d[$loai] = $g[$loai];
+    }
     $muc = [];
     foreach (['vm' => 'Standard_B2ats_v2', 'db' => 'Standard_B1ms', 'luu_tru' => 'gb20'] as $loai => $mac) {
         $muc[$loai] = ($d[$loai] ?? '') ?: $mac;

@@ -93,8 +93,27 @@ return [
         $p->prepare("INSERT INTO tai_khoan (ten_dang_nhap, mat_khau, ho_ten, vai_tro, giao_vien_id) VALUES ('gv1', ?, 'A', 'giaovien', 1)")->execute([password_hash('Gv123456', PASSWORD_DEFAULT)]);
         $w = new Web(serve($tenv('kha'))); $w->login('gv1', 'Gv123456'); lacks('Gói dịch vụ', $w->body); eq(403, $w->get('admin/goidichvu.php')->code);
     },
+    'trang giới thiệu: công khai, đăng ký chỉ tạo yêu cầu, người vận hành duyệt thành khách mã KH ngẫu nhiên' => function () use ($sa, $ctl, $pre) {
+        $n = (int)q_val('SELECT COUNT(*) FROM khach');
+        $w = new Web($ctl); $w->get('gioithieu.php'); eq(200, $w->code); has('Cơ bản', $w->body); has('Tiêu chuẩn', $w->body); has('Cao cấp', $w->body); has('900.000', $w->body);
+        $w->get('gioithieu.php?goi=tieu_chuan&khu_vuc=eastasia'); has('Đăng ký gói Tiêu chuẩn', $w->body);
+        $d = ['goi' => 'tieu_chuan', 'khu_vuc' => 'eastasia', 'ten' => 'Trung tâm Mới', 'dien_thoai' => '0900000000', 'email' => ''];
+        $w->post('gioithieu.php?goi=tieu_chuan', ['dien_thoai' => 'abc'] + $d); has('Số điện thoại chưa đúng', $w->body);
+        $w->post('gioithieu.php?goi=tieu_chuan', ['website' => 'x'] + $d); eq(0, (int)q_val('SELECT COUNT(*) FROM dang_ky'), 'ô bẫy');
+        $w->post('gioithieu.php?goi=tieu_chuan', $d); has('Đã nhận đăng ký', $w->body); eq($n, (int)q_val('SELECT COUNT(*) FROM khach'), 'không tự tạo máy');
+        $id = (int)q_val('SELECT id FROM dang_ky');
+        $x = new Web($ctl); $x->get('dangky.php'); has('name="password"', $x->body);
+        $sa->get('dangky.php'); has('Trung tâm Mới', $sa->body);
+        $sa->get('khach.php?dk=' . $id); has('value="Trung tâm Mới"', $sa->body); ok(preg_match('/name="ma"[^>]*value="(KH\d{6})"/', $sa->body, $m), 'mã ngẫu nhiên');
+        $sa->post('khach.php?dk=' . $id, ['action' => 'tao', 'ma' => $m[1], 'ten' => 'Trung tâm Mới', 'khu_vuc' => 'eastasia', 'goi' => 'tieu_chuan', 'email' => '']);
+        $k = q_one('SELECT * FROM khach WHERE ma = ?', [strtolower($m[1])]); ok($k, 'đã tạo khách');
+        $db = $pre . $k['ma']; register_shutdown_function(fn() => root_pdo()->exec("DROP DATABASE IF EXISTS `$db`; DROP USER IF EXISTS 'sk_$db'@'%', 'sk_$db'@'localhost'"));
+        eq(['Standard_B2als_v2', 'Standard_B2s', 'gb32'], [$k['vm_ma'], $k['db_ma'], $k['luu_tru_ma']]);
+        eq('da_tao', q_val('SELECT trang_thai FROM dang_ky WHERE id = ?', [$id]));
+        for ($i = 0; $i < 6; $i++) $w->post('gioithieu.php?goi=tieu_chuan', $d); has('quá nhiều đăng ký', $w->body); eq(5, (int)q_val('SELECT COUNT(*) FROM dang_ky'));
+    },
     'mọi trang quản trị mở được; sửa giá; tạm khóa; POST thiếu CSRF bị chặn' => function () use ($sa, $worker, $ctl) {
-        foreach (['index.php', 'khach.php', 'khach.php?ma=kha', 'hoadon.php', 'hoadon.php?tt=da_tt', 'gia.php', 'phienban.php'] as $p) { $sa->get($p); eq(200, $sa->code, $p); foreach (['Warning:', 'Fatal', 'Deprecated:', 'SQLSTATE'] as $x) lacks($x, $sa->body); }
+        foreach (['index.php', 'khach.php', 'khach.php?ma=kha', 'hoadon.php', 'hoadon.php?tt=da_tt', 'gia.php', 'phienban.php', 'dangky.php', 'gioithieu.php'] as $p) { $sa->get($p); eq(200, $sa->code, $p); foreach (['Warning:', 'Fatal', 'Deprecated:', 'SQLSTATE'] as $x) lacks($x, $sa->body); }
         $id = q_val("SELECT id FROM muc_gia WHERE ma = 'gb128'"); $sa->get('gia.php'); $sa->post('gia.php', ["gia[$id]" => '700000', "ban[$id]" => '1']); eq(700000, prices('luu_tru')['gb128']['gia_thang']);
         $sa->go('POST', 'hoadon.php', 'action=da_nhan&id=1'); eq(400, $sa->code);
         $sa->get('khach.php?ma=khb'); $sa->post('khach.php?ma=khb', ['action' => 'tam_khoa', 'id' => q_val("SELECT id FROM khach WHERE ma='khb'")]); $worker(); eq('tam_khoa', q_val("SELECT trang_thai FROM khach WHERE ma='khb'"));

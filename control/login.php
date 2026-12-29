@@ -33,4 +33,4 @@ if (is_post()) {
 <form method="post" class="form" style="grid-template-columns:1fr"><?= csrf_field() ?>
 <?= input_field('username', 'Tên đăng nhập', $user, ['required' => true, 'attrs' => ' autocomplete="username"']) ?>
 <?= input_field('password', 'Mật khẩu', '', ['type' => 'password', 'required' => true, 'attrs' => ' autocomplete="current-password"']) ?>
-<div><button class="btn" type="submit">Đăng nhập</button></div></form></main></body></html>
+<div><button class="btn" type="submit">Đăng nhập</button></div></form><p class="note">Trung tâm mới? <a href="<?= e(url('gioithieu.php')) ?>">Xem các gói dịch vụ và đăng ký</a></p></main></body></html>

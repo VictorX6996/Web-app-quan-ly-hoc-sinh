@@ -1168,3 +1168,23 @@ a.bt-link:hover{
 .qr img,.qr svg{width:220px;height:220px;border:1px solid var(--line);border-radius:8px;background:#fff}
 .once{font-size:1.25rem;font-weight:800;letter-spacing:.04em;user-select:all}
 @media(max-width:640px){.ub{grid-template-columns:1fr auto}.ub-t{grid-column:1/-1;grid-row:2}}
+
+/* Trang giới thiệu gói dịch vụ (web quản trị) */
+.gt{max-width:1040px;margin:0 auto;padding:24px 16px 56px}
+.gt-dau{text-align:center;margin-bottom:24px}
+.gt-dau h1{margin-bottom:0}
+.gt h2{text-align:center;margin:32px 0 16px}
+.gt-vai,.gt-goi{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px}
+.gt-the{display:flex;flex-direction:column;margin:0;background:var(--card);border:2px solid var(--line);border-radius:14px;overflow:hidden;text-align:center}
+.gt-the.chon{border-color:#4f4dff}
+.gt-ten{background:#4f4dff;color:#fff;padding:16px}
+.gt-ten b{display:block;font-size:1.5rem;text-transform:uppercase}
+.gt-gia{margin:16px 0 4px;color:#4f4dff}
+.gt-gia b{display:block;font-size:2.1rem;line-height:1.2}
+.gt-the ul{list-style:none;margin:0;padding:0 20px;flex:1}
+.gt-the li{padding:11px 0;border-bottom:1px solid var(--line)}
+.gt-the li::before{content:"✓";display:inline-block;width:20px;height:20px;line-height:17px;margin-right:8px;border:2px solid #4f4dff;border-radius:50%;color:#4f4dff;font-size:.75rem;font-weight:700}
+.gt-the li label{display:inline-block;margin:0 6px;font-weight:400;white-space:nowrap}
+.gt-the li input[type=radio]{display:inline-block;width:auto;margin:0 4px 0 0;vertical-align:middle}
+.gt-the .btn{margin:18px auto;background:#4f4dff;border-color:#4f4dff;color:#fff}
+:root[data-theme="dark"] .gt-gia{color:#a5a4ff}

@@ -1,6 +1,6 @@
 <?php
 // Khung giao diện web quản trị và các mảnh dùng lại.
-const CT_MENU = ['index.php' => 'Tổng quan', 'khach.php' => 'Khách hàng', 'hoadon.php' => 'Hóa đơn', 'gia.php' => 'Bảng giá', 'phienban.php' => 'Phiên bản'];
+const CT_MENU = ['index.php' => 'Tổng quan', 'khach.php' => 'Khách hàng', 'dangky.php' => 'Đăng ký mới', 'hoadon.php' => 'Hóa đơn', 'gia.php' => 'Bảng giá', 'phienban.php' => 'Phiên bản'];
 const CT_LABEL = [
     'khach'  => ['dang_tao' => ['Đang tạo', 'y'], 'hoat_dong' => ['Hoạt động', 'g'], 'tam_khoa' => ['Tạm khóa', 'r'], 'loi' => ['Tạo lỗi', 'r']],
     'hd'     => ['cho_tt' => ['Chờ thanh toán', 'y'], 'da_tt' => ['Đã thanh toán', 'g'], 'da_huy' => ['Đã hủy', '']],
@@ -66,7 +66,7 @@ function jobs_table(array $rows): string
     return table(['Lúc', 'Khách', 'Việc', 'Trạng thái', 'Ghi chú', ''], array_map(function ($j) {
         $d = json_decode($j['du_lieu'], true) ?: [];
         $x = $d['phien_ban'] ?? (isset($d['loai']) ? MUC_TEN[$d['loai']] . ' → ' . $d['ma'] : '');
-        return [e(date('H:i d/m', strtotime($j['tao_luc']))), '<a href="' . e(url('khach.php?ma=' . $j['ma'])) . '">' . e($j['ma']) . '</a>',
+        return [e(date('H:i d/m', strtotime($j['tao_luc']))), '<a href="' . e(url('khach.php?ma=' . $j['ma'])) . '">' . e(ma_hien($j['ma'])) . '</a>',
             e(CT_LABEL['tv_loai'][$j['loai']]) . ($x ? '<br><small class="note">' . e($x) . '</small>' : ''), ct_tag('tv', $j['trang_thai']),
             '<span class="note">' . e(mb_substr((string)$j['loi'], 0, 300)) . '</span>',
             $j['trang_thai'] === 'loi' && !in_array($j['loai'], ['tao', 'cap_nhat', 'ha_cap'], true) ? action_button('chay_lai', ['tac_vu' => $j['id']], 'Chạy lại') : ''];

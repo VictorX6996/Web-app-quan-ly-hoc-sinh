@@ -7,7 +7,8 @@ return [
         eq(100000, prorate(300000, 600000, 10)); eq(24000, prorate(100000, 200000, 7)); eq(300000, prorate(300000, 600000, 30));
     },
     'mã khách: chỉ chữ thường và số, không trùng' => function () {
-        foreach (['', 'A b', '../x', 'a', str_repeat('a', 21), '1abc'] as $bad) throws(DomainException::class, fn() => tenant_create(['ma' => $bad, 'ten' => 'X', 'khu_vuc' => 'eastasia']));
+        [$k] = tenant_create(['ten' => 'X', 'khu_vuc' => 'eastasia']); ok(preg_match('/^kh\d{6}$/', $k['ma']), 'mã tự sinh'); eq('Tùy chỉnh', package_name(['vm_ma' => 'x'] + $k)); eq('Cơ bản', package_name($k));
+        foreach (['A b', '../x', 'a', str_repeat('a', 21), '1abc'] as $bad) throws(DomainException::class, fn() => tenant_create(['ma' => $bad, 'ten' => 'X', 'khu_vuc' => 'eastasia']));
         throws(DomainException::class, fn() => tenant_create(['ma' => 'abc', 'ten' => 'X', 'khu_vuc' => 'sao-hoa']));
         [$k, $tok] = tenant_create(['ma' => 'kt', 'ten' => 'X', 'khu_vuc' => 'eastasia']);
         eq(64, strlen($tok)); eq(hash('sha256', $tok), $k['token_bam']);

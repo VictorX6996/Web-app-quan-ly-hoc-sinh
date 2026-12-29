@@ -11,12 +11,12 @@ foreach ($ks as $k) {
     $u = tenant_usage($k); $gia = tenant_price($k);
     if ($k['trang_thai'] === 'hoat_dong') {
         $thu += $gia;
-        foreach (USAGE_ITEMS as $c => $t) if (($u[$c] ?? 0) >= 80) $canh[] = "{$k['ma']}: $t " . number_format($u[$c], 1, ',', '.') . '%';
-        if (!$k['nhip_cuoi'] || strtotime($k['nhip_cuoi']) < time() - 900) $canh[] = "{$k['ma']}: máy web không gửi tín hiệu từ " . fmt_date($k['nhip_cuoi'], 'H:i d/m');
-        if ($k['ky_den'] < date('Y-m-d')) $canh[] = "{$k['ma']}: quá hạn thanh toán từ " . fmt_date($k['ky_den']);
+        foreach (USAGE_ITEMS as $c => $t) if (($u[$c] ?? 0) >= 80) $canh[] = ma_hien($k['ma']) . ": $t " . number_format($u[$c], 1, ',', '.') . '%';
+        if (!$k['nhip_cuoi'] || strtotime($k['nhip_cuoi']) < time() - 900) $canh[] = ma_hien($k['ma']) . ": máy web không gửi tín hiệu từ " . fmt_date($k['nhip_cuoi'], 'H:i d/m');
+        if ($k['ky_den'] < date('Y-m-d')) $canh[] = ma_hien($k['ma']) . ": quá hạn thanh toán từ " . fmt_date($k['ky_den']);
     }
     $pc = fn($x) => $x === null ? '—' : e(number_format($x, 0)) . '%';
-    $rows[] = ['<a href="' . e(url('khach.php?ma=' . $k['ma'])) . '"><b>' . e($k['ten']) . '</b></a><br><small class="note">' . e($k['ma'] . ' · ' . $k['khu_vuc']) . '</small>', ct_tag('khach', $k['trang_thai']),
+    $rows[] = ['<a href="' . e(url('khach.php?ma=' . $k['ma'])) . '"><b>' . e($k['ten']) . '</b></a><br><small class="note">' . e(ma_hien($k['ma']) . ' · ' . $k['khu_vuc']) . '</small>', ct_tag('khach', $k['trang_thai']),
         $pc($u['vm_cpu']) . ' / ' . $pc($u['vm_ram']), $pc($u['db_cpu']) . ' / ' . $pc($u['db_ram']), $pc($u['db_luu_tru']), $pc($u['vm_dia']), e($k['phien_ban'] ?? '—'), e(money($gia)), e(fmt_date($k['ky_den']))];
 }
 $jobs = q_all('SELECT t.*, k.ma FROM tac_vu t JOIN khach k ON k.id = t.khach_id ORDER BY t.id DESC LIMIT 10');
