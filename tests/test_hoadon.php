@@ -18,7 +18,7 @@ return [
         $k = make_tenant('nc', 10); $p = prices('vm'); $cur = $p['Standard_B2ats_v2']; $new = $p['Standard_B2als_v2'];
         $h = invoice_upgrade($k['id'], 'vm', 'Standard_B2als_v2');
         eq(prorate($cur['gia_thang'], $new['gia_thang'], 10), (int)$h['so_tien']); eq('cho_tt', $h['trang_thai']); ok(preg_match('/^SK\d{6}$/', $h['so']));
-        throws(DomainException::class, fn() => invoice_upgrade($k['id'], 'vm', 'Standard_B2as_v2'), 'đang chờ');
+        throws(DomainException::class, fn() => invoice_upgrade($k['id'], 'vm', 'Standard_B4as_v2'), 'đang chờ');
         throws(DomainException::class, fn() => invoice_upgrade($k['id'], 'db', 'Standard_B1ms'), 'cao hơn');
         throws(DomainException::class, fn() => invoice_upgrade($k['id'], 'db', 'khong-co'));
         invoice_upgrade($k['id'], 'luu_tru', 'gb64');
@@ -111,7 +111,7 @@ return [
         $k = make_tenant('hb'); q("UPDATE khach SET vm_ma = 'Standard_B2als_v2', luu_tru_ma = 'gb64' WHERE id = ?", [$k['id']]); $c = new FakeCloud;
         $no = fn(string $l, string $m, string $msg = '') => throws(DomainException::class, fn() => downgrade_request($k['id'], $l, $m, $c), $msg);
         $no('luu_tru', 'gb32', 'Dung lượng'); $no('vm', 'Standard_B2als_v2', 'thấp hơn'); $no('vm', 'Standard_B4as_v2', 'thấp hơn'); $no('vm', 'khong-co'); $no('xx', 'x');
-        $h = invoice_upgrade($k['id'], 'vm', 'Standard_B2as_v2'); $no('vm', 'Standard_B2ats_v2', $h['so']); invoice_cancel($h['id'], admin_id());
+        $h = invoice_upgrade($k['id'], 'vm', 'Standard_B4as_v2'); $no('vm', 'Standard_B2ats_v2', $h['so']); invoice_cancel($h['id'], admin_id());
         $c->full = 'hết máy'; $no('vm', 'Standard_B2ats_v2', 'hết máy'); $c->full = null;
         q("UPDATE khach SET trang_thai = 'tam_khoa' WHERE id = ?", [$k['id']]); $no('vm', 'Standard_B2ats_v2', 'hoạt động'); eq(0, $jobs($k['id']));
     },
@@ -139,5 +139,9 @@ return [
     'tạm khóa và mở lại' => function () {
         $k = make_tenant('tk'); job_push($k['id'], 'tam_khoa'); $c = new FakeCloud; jobs_tick($c); jobs_tick($c); eq('tam_khoa', tenant_get($k['id'])['trang_thai']);
         job_push($k['id'], 'mo_lai'); jobs_tick($c); jobs_tick($c); eq('hoat_dong', tenant_get($k['id'])['trang_thai']);
+    },
+    'tên mức trùng tên gói; mức ngoài gói không còn bán' => function () {
+        foreach (packages() as $g) foreach (['vm', 'db'] as $l) eq($g['ten'], prices($l)[$g[$l]]['ten']);
+        foreach (['Standard_B1s', 'Standard_B2as_v2'] as $m) eq(0, (int)prices('vm')[$m]['dang_ban']);
     },
 ];
