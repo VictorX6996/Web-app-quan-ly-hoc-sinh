@@ -5,7 +5,7 @@ $env = control_boot('api');
 $pre = 'skt_' . getmypid() . '_k_';
 file_put_contents($env, "CLOUD=local\nDB_PREFIX=$pre\nLOCAL_DB_ADMIN=1\n", FILE_APPEND);
 file_put_contents($env, preg_replace('/^CLOUD=gia\n/m', '', file_get_contents($env)));
-foreach (['kha', 'khb'] as $m) register_shutdown_function(fn() => root_pdo()->exec("DROP DATABASE IF EXISTS `$pre$m`; DROP USER IF EXISTS 'sk_$pre$m'@'%', 'sk_$pre$m'@'localhost'"));
+foreach (['kh000001', 'kh000002'] as $m) register_shutdown_function(fn() => root_pdo()->exec("DROP DATABASE IF EXISTS `$pre$m`; DROP USER IF EXISTS 'sk_$pre$m'@'%', 'sk_$pre$m'@'localhost'"));
 admin_id();
 $ctl = serve($env, 'control');
 file_put_contents($env, "CONTROL_URL=$ctl\n", FILE_APPEND);
@@ -25,78 +25,85 @@ return [
         q('UPDATE quan_tri SET tam_khoa_den = NULL'); $sa->login('sa', 'Quantri123'); has('Tổng quan', $sa->body);
     },
     'tạo 2 khách: mỗi khách một database và một tài khoản riêng, trống' => function () use ($sa, &$pw, $tenv, $worker, $pre) {
-        foreach (['kha', 'khb'] as $m) {
+        foreach (['kh000001', 'kh000002'] as $m) {
             $sa->get('khach.php'); $sa->post('khach.php', ['action' => 'tao', 'ma' => $m, 'ten' => "Trung tâm $m", 'khu_vuc' => 'eastasia', 'email' => '']);
             ok(preg_match('/id="mk-tam">([^<]+)</', $sa->body, $x), 'phải hiện mật khẩu tạm: ' . mb_substr(strip_tags($sa->body), 0, 600)); $pw[$m] = html_entity_decode($x[1]);
             $sa->get('khach.php?ma=' . $m); lacks($pw[$m], $sa->body);
             eq(0, (int)root_pdo("$pre$m")->query('SELECT COUNT(*) FROM hoc_sinh')->fetchColumn());
         }
         $worker();
-        $e = parse_ini_string(file_get_contents($tenv('kha')), false, INI_SCANNER_RAW);
-        $p = root_pdo("{$pre}kha", $e['DB_USER'], $e['DB_PASS']); eq(1, (int)$p->query('SELECT COUNT(*) FROM tai_khoan')->fetchColumn());
-        throws(PDOException::class, fn() => $p->query("SELECT * FROM `{$pre}khb`.tai_khoan"));
-        foreach (q_all('SELECT * FROM tac_vu') as $j) { lacks($pw['kha'], json_encode($j)); lacks($e['DB_PASS'], json_encode($j)); }
+        $e = parse_ini_string(file_get_contents($tenv('kh000001')), false, INI_SCANNER_RAW);
+        $p = root_pdo("{$pre}kh000001", $e['DB_USER'], $e['DB_PASS']); eq(1, (int)$p->query('SELECT COUNT(*) FROM tai_khoan')->fetchColumn());
+        throws(PDOException::class, fn() => $p->query("SELECT * FROM `{$pre}kh000002`.tai_khoan"));
+        foreach (q_all('SELECT * FROM tac_vu') as $j) { lacks($pw['kh000001'], json_encode($j)); lacks($e['DB_PASS'], json_encode($j)); }
+    },
+    'mã khách gửi lên không đúng dạng KH + 6 số thì máy chủ tự sinh mã khác' => function () use ($sa, $pre) {
+        $sa->get('khach.php'); $sa->post('khach.php', ['action' => 'tao', 'ma' => 'tuychon', 'ten' => 'Trung tâm tự đặt mã', 'khu_vuc' => 'eastasia', 'email' => '']);
+        eq(0, (int)q_val("SELECT COUNT(*) FROM khach WHERE ma = 'tuychon'"));
+        $k = q_one("SELECT * FROM khach WHERE ten = 'Trung tâm tự đặt mã'"); ok(preg_match('/^kh\d{6}$/', $k['ma']), 'mã tự sinh');
+        $db = $pre . $k['ma']; register_shutdown_function(fn() => root_pdo()->exec("DROP DATABASE IF EXISTS `$db`; DROP USER IF EXISTS 'sk_$db'@'%', 'sk_$db'@'localhost'"));
+        q('DELETE FROM tac_vu WHERE khach_id = ?', [$k['id']]); q('DELETE FROM khach WHERE id = ?', [$k['id']]);
     },
     'API: thiếu hoặc sai token bị từ chối' => function () use ($api) {
         foreach ([null, 'abc', str_repeat('0', 64)] as $t) foreach (['trangthai' => 'GET', 'nangcap' => 'POST', 'hacap' => 'POST', 'nhiptim' => 'POST'] as $p => $m) eq(401, $api($m, $p, $t, $m === 'POST' ? [] : null)[0]);
     },
     'nhịp tim đầu tiên chuyển khách sang hoạt động' => function () use ($tenv) {
-        eq('dang_tao', q_val("SELECT trang_thai FROM khach WHERE ma = 'kha'"));
-        foreach (['kha', 'khb'] as $m) { [$c, $o] = run_php(ROOT . '/tools/nhiptim.php', [], $tenv($m)); eq(0, $c, $o); }
-        $k = q_one("SELECT * FROM khach WHERE ma = 'kha'"); eq('hoat_dong', $k['trang_thai']); ok($k['dia_tong'] > 0); ok($k['csdl'] >= 1);
+        eq('dang_tao', q_val("SELECT trang_thai FROM khach WHERE ma = 'kh000001'"));
+        foreach (['kh000001', 'kh000002'] as $m) { [$c, $o] = run_php(ROOT . '/tools/nhiptim.php', [], $tenv($m)); eq(0, $c, $o); }
+        $k = q_one("SELECT * FROM khach WHERE ma = 'kh000001'"); eq('hoat_dong', $k['trang_thai']); ok($k['dia_tong'] > 0); ok($k['csdl'] >= 1);
     },
     'token khách nào chỉ thấy và đặt được cho khách đó' => function () use ($api, $tok) {
-        [$c, $r] = $api('GET', 'trangthai', $tok('kha')); eq(200, $c); eq('kha', $r['khach']['ma']); lacks('khb', json_encode($r)); lacks('token', json_encode($r));
-        $kb = q_val("SELECT id FROM khach WHERE ma = 'khb'");
-        [$c, $r] = $api('POST', 'nangcap', $tok('kha'), ['loai' => 'db', 'ma' => 'Standard_B2s', 'khach' => 'khb', 'khach_id' => $kb]); eq(200, $c, json_encode($r));
+        [$c, $r] = $api('GET', 'trangthai', $tok('kh000001')); eq(200, $c); eq('kh000001', $r['khach']['ma']); lacks('kh000002', json_encode($r)); lacks('token', json_encode($r));
+        $kb = q_val("SELECT id FROM khach WHERE ma = 'kh000002'");
+        [$c, $r] = $api('POST', 'nangcap', $tok('kh000001'), ['loai' => 'db', 'ma' => 'Standard_B2s', 'khach' => 'kh000002', 'khach_id' => $kb]); eq(200, $c, json_encode($r));
         eq(0, (int)q_val('SELECT COUNT(*) FROM hoa_don WHERE khach_id = ?', [$kb]));
-        eq(422, $api('POST', 'nangcap', $tok('khb'), ['huy' => $r['hoa_don']['so']])[0], 'không hủy được hóa đơn của khách khác');
-        eq(200, $api('POST', 'nangcap', $tok('kha'), ['huy' => $r['hoa_don']['so']])[0]);
-        [$c, $r] = $api('POST', 'nangcap', $tok('kha'), ['loai' => 'db', 'ma' => 'x']); eq(422, $c); ok($r['loi']);
-        eq(405, $api('GET', 'nangcap', $tok('kha'))[0]);
+        eq(422, $api('POST', 'nangcap', $tok('kh000002'), ['huy' => $r['hoa_don']['so']])[0], 'không hủy được hóa đơn của khách khác');
+        eq(200, $api('POST', 'nangcap', $tok('kh000001'), ['huy' => $r['hoa_don']['so']])[0]);
+        [$c, $r] = $api('POST', 'nangcap', $tok('kh000001'), ['loai' => 'db', 'ma' => 'x']); eq(422, $c); ok($r['loi']);
+        eq(405, $api('GET', 'nangcap', $tok('kh000001'))[0]);
     },
     'trang Gói dịch vụ: đặt mua, QR, trả tiền, nâng cấp; khách kia không đổi' => function () use ($sa, &$pw, $tenv, $worker) {
-        $w = new Web(serve($tenv('kha'))); $w->login('admin', $pw['kha']); has('Mật khẩu tạm', $w->body);
-        $w->post('matkhau.php', ['mat_khau_cu' => $pw['kha'], 'mat_khau' => 'Moi12345', 'mat_khau2' => 'Moi12345']);
+        $w = new Web(serve($tenv('kh000001'))); $w->login('admin', $pw['kh000001']); has('Mật khẩu tạm', $w->body);
+        $w->post('matkhau.php', ['mat_khau_cu' => $pw['kh000001'], 'mat_khau' => 'Moi12345', 'mat_khau2' => 'Moi12345']);
         $w->get('admin/goidichvu.php'); eq(200, $w->code); has('Gói dịch vụ', $w->body); has('2 vCPU · 1 GB RAM', $w->body); has('Nâng cấp', $w->body);
         $w->post('admin/goidichvu.php', ['action' => 'nang_cap', 'loai' => 'vm', 'ma' => 'Standard_B2als_v2']); has('data:image/svg+xml;base64,', $w->body); has('0123456789', $w->body); has('Chờ thanh toán', $w->body);
-        $worker(); eq('Standard_B2ats_v2', q_val("SELECT vm_ma FROM khach WHERE ma = 'kha'"));
+        $worker(); eq('Standard_B2ats_v2', q_val("SELECT vm_ma FROM khach WHERE ma = 'kh000001'"));
         $h = q_one("SELECT * FROM hoa_don WHERE trang_thai = 'cho_tt'"); $sa->get('hoadon.php?id=' . $h['id']); has($h['so'], $sa->body); has('<svg', $sa->body);
         $sa->post('hoadon.php', ['action' => 'da_nhan', 'id' => $h['id']]); has('Đã xác nhận', $sa->body); $worker();
-        eq('Standard_B2als_v2', q_val("SELECT vm_ma FROM khach WHERE ma = 'kha'")); eq('Standard_B2ats_v2', q_val("SELECT vm_ma FROM khach WHERE ma = 'khb'"));
+        eq('Standard_B2als_v2', q_val("SELECT vm_ma FROM khach WHERE ma = 'kh000001'")); eq('Standard_B2ats_v2', q_val("SELECT vm_ma FROM khach WHERE ma = 'kh000002'"));
         $w->get('admin/goidichvu.php'); has('2 vCPU · 4 GB RAM', $w->body); has('Đã nâng cấp', $w->body);
     },
     'hạ cấp từ trang khách: chỉ đổi khách được chọn, có ghi nhật ký' => function () use ($sa, $worker) {
-        $id = q_val("SELECT id FROM khach WHERE ma = 'kha'"); $sa->get('khach.php?ma=kha'); has('Hạ cấp', $sa->body); has('value="Standard_B2ats_v2"', $sa->body);
-        $sa->post('khach.php?ma=kha', ['action' => 'ha_cap', 'id' => $id, 'loai' => 'vm', 'ma' => 'Standard_B2als_v2']); has('thấp hơn', $sa->body);
-        $sa->post('khach.php?ma=kha', ['action' => 'ha_cap', 'id' => $id, 'loai' => 'vm', 'ma' => 'Standard_B2ats_v2']); has('Hạ cấp tài nguyên', $sa->body); $worker();
-        eq('Standard_B2ats_v2', q_val("SELECT vm_ma FROM khach WHERE ma = 'kha'")); eq(1, (int)q_val("SELECT COUNT(*) FROM nhat_ky WHERE hanh_dong = 'Hạ cấp tài nguyên' AND doi_tuong = 'kha'"));
-        q("UPDATE khach SET vm_ma = 'Standard_B1s' WHERE ma = 'khb'"); $sa->get('khach.php?ma=khb'); has('mức thấp nhất', $sa->body); q("UPDATE khach SET vm_ma = 'Standard_B2ats_v2' WHERE ma = 'khb'");
+        $id = q_val("SELECT id FROM khach WHERE ma = 'kh000001'"); $sa->get('khach.php?ma=kh000001'); has('Hạ cấp', $sa->body); has('value="Standard_B2ats_v2"', $sa->body);
+        $sa->post('khach.php?ma=kh000001', ['action' => 'ha_cap', 'id' => $id, 'loai' => 'vm', 'ma' => 'Standard_B2als_v2']); has('thấp hơn', $sa->body);
+        $sa->post('khach.php?ma=kh000001', ['action' => 'ha_cap', 'id' => $id, 'loai' => 'vm', 'ma' => 'Standard_B2ats_v2']); has('Hạ cấp tài nguyên', $sa->body); $worker();
+        eq('Standard_B2ats_v2', q_val("SELECT vm_ma FROM khach WHERE ma = 'kh000001'")); eq(1, (int)q_val("SELECT COUNT(*) FROM nhat_ky WHERE hanh_dong = 'Hạ cấp tài nguyên' AND doi_tuong = 'kh000001'"));
+        q("UPDATE khach SET vm_ma = 'Standard_B1s' WHERE ma = 'kh000002'"); $sa->get('khach.php?ma=kh000002'); has('mức thấp nhất', $sa->body); q("UPDATE khach SET vm_ma = 'Standard_B2ats_v2' WHERE ma = 'kh000002'");
     },
     'khách tự hạ cấp ở Gói dịch vụ: chỉ đổi chính mình' => function () use ($tenv, $worker, $api, $tok, $sa) {
-        q("UPDATE khach SET vm_ma = 'Standard_B2als_v2'"); $kb = q_val("SELECT id FROM khach WHERE ma = 'khb'");
-        eq(405, $api('GET', 'hacap', $tok('kha'))[0]); eq(422, $api('POST', 'hacap', $tok('kha'), ['loai' => ['x'], 'ma' => 'x'])[0]); eq(422, $api('POST', 'hacap', $tok('kha'), ['loai' => 'luu_tru', 'ma' => 'gb20'])[0]);
-        $w = new Web(serve($tenv('kha'))); $w->login('admin', 'Moi12345'); $w->get('admin/goidichvu.php'); has('Hạ cấp', $w->body); has('value="Standard_B2ats_v2"', $w->body);
+        q("UPDATE khach SET vm_ma = 'Standard_B2als_v2'"); $kb = q_val("SELECT id FROM khach WHERE ma = 'kh000002'");
+        eq(405, $api('GET', 'hacap', $tok('kh000001'))[0]); eq(422, $api('POST', 'hacap', $tok('kh000001'), ['loai' => ['x'], 'ma' => 'x'])[0]); eq(422, $api('POST', 'hacap', $tok('kh000001'), ['loai' => 'luu_tru', 'ma' => 'gb20'])[0]);
+        $w = new Web(serve($tenv('kh000001'))); $w->login('admin', 'Moi12345'); $w->get('admin/goidichvu.php'); has('Hạ cấp', $w->body); has('value="Standard_B2ats_v2"', $w->body);
         $w->post('admin/goidichvu.php', ['action' => 'ha_cap', 'loai' => 'vm', 'ma' => 'Standard_B2ats_v2', 'khach_id' => $kb]); has('Đã nhận yêu cầu hạ cấp', $w->body); has('Đang hạ cấp', $w->body);
         $worker(); $w->get('admin/goidichvu.php'); lacks('Đang hạ cấp', $w->body); has('2 vCPU · 1 GB RAM', $w->body);
-        eq('Standard_B2ats_v2', q_val("SELECT vm_ma FROM khach WHERE ma = 'kha'")); eq('Standard_B2als_v2', q_val("SELECT vm_ma FROM khach WHERE ma = 'khb'"));
-        eq(1, (int)q_val("SELECT COUNT(*) FROM nhat_ky WHERE hanh_dong = 'Khách đặt hạ cấp' AND doi_tuong = 'kha'")); q("UPDATE khach SET vm_ma = 'Standard_B2ats_v2'");
+        eq('Standard_B2ats_v2', q_val("SELECT vm_ma FROM khach WHERE ma = 'kh000001'")); eq('Standard_B2als_v2', q_val("SELECT vm_ma FROM khach WHERE ma = 'kh000002'"));
+        eq(1, (int)q_val("SELECT COUNT(*) FROM nhat_ky WHERE hanh_dong = 'Khách đặt hạ cấp' AND doi_tuong = 'kh000001'")); q("UPDATE khach SET vm_ma = 'Standard_B2ats_v2'");
     },
     'web quản trị tắt: khách vẫn dùng bình thường, chỉ trang gói báo lỗi' => function () use ($tenv) {
-        $f = TMP . '/tat.env'; file_put_contents($f, preg_replace('/^CONTROL_URL=.*$/m', 'CONTROL_URL=http://127.0.0.1:9', file_get_contents($tenv('kha'))));
+        $f = TMP . '/tat.env'; file_put_contents($f, preg_replace('/^CONTROL_URL=.*$/m', 'CONTROL_URL=http://127.0.0.1:9', file_get_contents($tenv('kh000001'))));
         $w = new Web(serve($f)); $w->login('admin', 'Moi12345'); eq(200, $w->get('admin/index.php')->code); has('Gói dịch vụ', $w->body);
         eq(200, $w->get('admin/goidichvu.php')->code); has('Chưa kết nối được', $w->body);
         [$c] = run_php(ROOT . '/tools/nhiptim.php', [], $f); eq(1, $c);
     },
     'giáo viên không vào được trang Gói dịch vụ' => function () use ($tenv, $pre) {
-        $p = root_pdo("{$pre}kha"); $p->exec("INSERT INTO giao_vien (ma, ho_ten, dien_thoai) VALUES ('GV-1', 'A', '09')");
+        $p = root_pdo("{$pre}kh000001"); $p->exec("INSERT INTO giao_vien (ma, ho_ten, dien_thoai) VALUES ('GV-1', 'A', '09')");
         $p->prepare("INSERT INTO tai_khoan (ten_dang_nhap, mat_khau, ho_ten, vai_tro, giao_vien_id) VALUES ('gv1', ?, 'A', 'giaovien', 1)")->execute([password_hash('Gv123456', PASSWORD_DEFAULT)]);
-        $w = new Web(serve($tenv('kha'))); $w->login('gv1', 'Gv123456'); lacks('Gói dịch vụ', $w->body); eq(403, $w->get('admin/goidichvu.php')->code);
+        $w = new Web(serve($tenv('kh000001'))); $w->login('gv1', 'Gv123456'); lacks('Gói dịch vụ', $w->body); eq(403, $w->get('admin/goidichvu.php')->code);
     },
     'trang giới thiệu: công khai, đăng ký chỉ tạo yêu cầu, người vận hành duyệt thành khách mã KH ngẫu nhiên' => function () use ($sa, $ctl, $pre) {
         $n = (int)q_val('SELECT COUNT(*) FROM khach');
         $w = new Web($ctl); $w->get('gioithieu.php'); eq(200, $w->code); has('Cơ bản', $w->body); has('Tiêu chuẩn', $w->body); has('Cao cấp', $w->body); has('900.000', $w->body);
-        $w->get('gioithieu.php?goi=tieu_chuan&khu_vuc=eastasia'); has('Đăng ký gói Tiêu chuẩn', $w->body);
+        $w->get('gioithieu.php?goi=tieu_chuan&khu_vuc=eastasia'); has('Đăng ký gói Tiêu chuẩn', $w->body); lacks('<select', $w->body); has('name="khu_vuc" value="eastasia"', $w->body);
         $d = ['goi' => 'tieu_chuan', 'khu_vuc' => 'eastasia', 'ten' => 'Trung tâm Mới', 'dien_thoai' => '0900000000', 'email' => ''];
         $w->post('gioithieu.php?goi=tieu_chuan', ['dien_thoai' => 'abc'] + $d); has('Số điện thoại chưa đúng', $w->body);
         $w->post('gioithieu.php?goi=tieu_chuan', ['website' => 'x'] + $d); eq(0, (int)q_val('SELECT COUNT(*) FROM dang_ky'), 'ô bẫy');
@@ -113,10 +120,10 @@ return [
         for ($i = 0; $i < 6; $i++) $w->post('gioithieu.php?goi=tieu_chuan', $d); has('quá nhiều đăng ký', $w->body); eq(5, (int)q_val('SELECT COUNT(*) FROM dang_ky'));
     },
     'mọi trang quản trị mở được; sửa giá; tạm khóa; POST thiếu CSRF bị chặn' => function () use ($sa, $worker, $ctl) {
-        foreach (['index.php', 'khach.php', 'khach.php?ma=kha', 'hoadon.php', 'hoadon.php?tt=da_tt', 'gia.php', 'phienban.php', 'dangky.php', 'gioithieu.php'] as $p) { $sa->get($p); eq(200, $sa->code, $p); foreach (['Warning:', 'Fatal', 'Deprecated:', 'SQLSTATE'] as $x) lacks($x, $sa->body); }
+        foreach (['index.php', 'khach.php', 'khach.php?ma=kh000001', 'hoadon.php', 'hoadon.php?tt=da_tt', 'gia.php', 'phienban.php', 'dangky.php', 'gioithieu.php'] as $p) { $sa->get($p); eq(200, $sa->code, $p); foreach (['Warning:', 'Fatal', 'Deprecated:', 'SQLSTATE'] as $x) lacks($x, $sa->body); }
         $id = q_val("SELECT id FROM muc_gia WHERE ma = 'gb128'"); $sa->get('gia.php'); $sa->post('gia.php', ["gia[$id]" => '700000', "ban[$id]" => '1']); eq(700000, prices('luu_tru')['gb128']['gia_thang']);
         $sa->go('POST', 'hoadon.php', 'action=da_nhan&id=1'); eq(400, $sa->code);
-        $sa->get('khach.php?ma=khb'); $sa->post('khach.php?ma=khb', ['action' => 'tam_khoa', 'id' => q_val("SELECT id FROM khach WHERE ma='khb'")]); $worker(); eq('tam_khoa', q_val("SELECT trang_thai FROM khach WHERE ma='khb'"));
+        $sa->get('khach.php?ma=kh000002'); $sa->post('khach.php?ma=kh000002', ['action' => 'tam_khoa', 'id' => q_val("SELECT id FROM khach WHERE ma='kh000002'")]); $worker(); eq('tam_khoa', q_val("SELECT trang_thai FROM khach WHERE ma='kh000002'"));
         foreach (['config.php', 'lib/hoadon.php', 'bin/worker.php', 'migrations/001_goc.sql'] as $p) eq(403, $sa->get($p)->code, $p);
     },
 ];

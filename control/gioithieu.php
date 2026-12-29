@@ -64,7 +64,7 @@ $kv = in_array($old['khu_vuc'] ?? $kv, regions(), true) ? ($old['khu_vuc'] ?? $k
   <?= input_field('ten', 'Tên trung tâm', $old['ten'] ?? '', ['required' => true, 'attrs' => ' maxlength="100"']) ?>
   <?= input_field('dien_thoai', 'Số điện thoại', $old['dien_thoai'] ?? '', ['type' => 'tel', 'required' => true, 'attrs' => ' maxlength="18"']) ?>
   <?= input_field('email', 'Email', $old['email'] ?? '', ['type' => 'email']) ?>
-  <?= select_field('khu_vuc', 'Khu vực máy chủ', array_combine(regions(), array_map('region_text', regions())), $kv) ?>
+  <div><input type="hidden" name="khu_vuc" value="<?= e($kv) ?>">Khu vực máy chủ: <b><?= e(region_text($kv)) ?></b><br><span class="note">Muốn đổi thì chọn lại ở gói phía trên rồi bấm Đăng ký.</span></div>
   <input type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px">
   <div class="full"><button class="btn" type="submit">Gửi đăng ký</button> <span class="note">Chưa phải trả tiền. Thông tin chỉ dùng để liên hệ về dịch vụ.</span></div>
 </form>

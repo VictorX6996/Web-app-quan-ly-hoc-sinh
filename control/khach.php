@@ -18,6 +18,8 @@ if (is_post()) {
     if ($act === 'tao') {
         foreach (['vm', 'db', 'luu_tru'] as $c) $old[$c] = post_str($c, 40);
         foreach (['ma', 'ten', 'email', 'khu_vuc', 'goi'] as $c) $old[$c] = post_str($c, 120);
+        // Mã khách do hệ thống sinh: giá trị gửi lên sai dạng KH + 6 số bị bỏ qua và sinh mã mới
+        if (!preg_match('/^kh\d{6}$/i', $old['ma'])) $old['ma'] = '';
         set_time_limit(120);
         $r = guarded(fn() => tenant_create($old));
         if ($r) {
