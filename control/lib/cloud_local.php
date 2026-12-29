@@ -41,6 +41,16 @@ final class LocalCloud implements Cloud
     public function growStorage(array $k, int $gb): ?string { return null; }
     public function suspend(array $k): ?string { touch($this->dir($k) . '/bao_tri'); return null; }
     public function resume(array $k): ?string { @unlink($this->dir($k) . '/bao_tri'); return null; }
+    public function destroy(array $k): ?string
+    {
+        $db = $this->dbName($k); $pdo = db_connect(false);
+        $pdo->exec("DROP DATABASE IF EXISTS `$db`");
+        $pdo->exec("DROP USER IF EXISTS 'sk_$db'@'%', 'sk_$db'@'localhost'");
+        $rm = function (string $d) use (&$rm) { foreach (array_diff(scandir($d), ['.', '..']) as $x) is_dir("$d/$x") && !is_link("$d/$x") ? $rm("$d/$x") : unlink("$d/$x"); rmdir($d); };
+        // Mã khách được kiểm tra khi tạo; kiểm tra lại để không xóa nhầm thư mục khác
+        if (preg_match('/^[a-z][a-z0-9]{1,19}$/', $k['ma']) && is_dir($this->dir($k))) $rm($this->dir($k));
+        return null;
+    }
     public function deploy(array $k, string $v): ?string { $this->php($k, ['database/migrate.php']); return null; }
     public function poll(string $op): bool { return true; }
     public function capacity(array $k, string $loai, string $ma): ?string { return null; }

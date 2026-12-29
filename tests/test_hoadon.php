@@ -76,7 +76,7 @@ return [
             public function url(array $k): string { return 'x'; }
             public function create(array $k, array $s): ?string { jobs_tick(new FakeCloud); jobs_tick(new FakeCloud); return 'op:tao'; }
             public function resizeVm(array $k, string $ma): ?string { return null; } public function resizeDb(array $k, string $ma): ?string { return null; }
-            public function growStorage(array $k, int $gb): ?string { return null; } public function suspend(array $k): ?string { return null; } public function resume(array $k): ?string { return null; }
+            public function growStorage(array $k, int $gb): ?string { return null; } public function suspend(array $k): ?string { return null; } public function resume(array $k): ?string { return null; } public function destroy(array $k): ?string { return null; }
             public function deploy(array $k, string $v): ?string { return null; } public function poll(string $op): bool { return true; } public function metrics(array $k): array { return []; }
             public function capacity(array $k, string $loai, string $ma): ?string { return null; }
         };

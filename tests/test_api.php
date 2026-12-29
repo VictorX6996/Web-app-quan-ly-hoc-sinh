@@ -126,4 +126,10 @@ return [
         $sa->get('khach.php?ma=kh000002'); $sa->post('khach.php?ma=kh000002', ['action' => 'tam_khoa', 'id' => q_val("SELECT id FROM khach WHERE ma='kh000002'")]); $worker(); eq('tam_khoa', q_val("SELECT trang_thai FROM khach WHERE ma='kh000002'"));
         foreach (['config.php', 'lib/hoadon.php', 'bin/worker.php', 'migrations/001_goc.sql'] as $p) eq(403, $sa->get($p)->code, $p);
     },
+    'nút Ngừng thuê và Khôi phục trên trang khách' => function () use ($sa, $worker) {
+        $id = q_val("SELECT id FROM khach WHERE ma = 'kh000002'"); $g = fn() => q_one('SELECT * FROM khach WHERE id = ?', [$id]);
+        $sa->get('khach.php?ma=kh000002'); has('Ngừng thuê', $sa->body);
+        $sa->post('khach.php?ma=kh000002', ['action' => 'ngung', 'id' => $id]); has('Đã ghi nhận ngừng thuê', $sa->body); has('bị xóa hẳn sau ngày', $sa->body); has('Khôi phục', $sa->body); $worker(); eq('tam_khoa', $g()['trang_thai']);
+        $sa->get('khach.php?ma=kh000002'); $sa->post('khach.php?ma=kh000002', ['action' => 'khoi_phuc', 'id' => $id]); has('Đã khôi phục', $sa->body); $worker(); eq('hoat_dong', $g()['trang_thai']); eq(null, $g()['ngung_luc']);
+    },
 ];

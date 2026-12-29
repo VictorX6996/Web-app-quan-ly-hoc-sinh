@@ -1,5 +1,5 @@
 <?php
-// Khách hàng: tạo mới, xem chi tiết, hạ cấp, tạm khóa, mở lại. Không có nút xóa: xóa máy và database làm thủ công để tránh mất dữ liệu.
+// Khách hàng: tạo mới, xem chi tiết, hạ cấp, tạm khóa, mở lại, ngừng thuê (xóa hẳn sau XOA_SAU_NGAY ngày).
 require __DIR__ . '/lib/boot.php';
 $me = require_operator();
 $slip = null; $old = [];
@@ -44,10 +44,12 @@ if (is_post()) {
                 if (guarded(fn() => downgrade_request($k['id'], $loai, $muc, cloud()))) { audit(CT_LABEL['tv_loai']['ha_cap'], $k['ma'], MUC_TEN[$loai] . ' → ' . $muc); flash('ok', "Đã đưa vào hàng đợi: Hạ cấp tài nguyên {$k['ma']}."); }
             } catch (RuntimeException $e) { flash('err', 'Chưa hỏi được Azure, chưa thay đổi gì: ' . $e->getMessage()); }
         }
-        if ($k && ($act === 'tam_khoa' && $k['trang_thai'] === 'hoat_dong' || $act === 'mo_lai' && $k['trang_thai'] === 'tam_khoa')) {
+        if ($k && $act === 'tam_khoa' && $k['trang_thai'] === 'hoat_dong') {
             if (q_val("SELECT 1 FROM tac_vu WHERE khach_id = ? AND loai = ? AND trang_thai IN ('cho','dang_chay')", [$id, $act])) flash('err', 'Yêu cầu này đang được xử lý.');
             else { job_push($id, $act); audit(CT_LABEL['tv_loai'][$act], $k['ma']); flash('ok', 'Đã đưa vào hàng đợi: ' . CT_LABEL['tv_loai'][$act] . " {$k['ma']}."); }
         }
+        $lam = ['mo_lai' => ['reopen_tenant', 'Mở lại', 'Đã đưa vào hàng đợi: Mở lại'], 'ngung' => ['cancel_rent', 'Ngừng thuê', 'Đã ghi nhận ngừng thuê'], 'khoi_phuc' => ['restore_rent', 'Khôi phục thuê', 'Đã khôi phục']][$act] ?? null;
+        if ($k && $lam && guarded(function () use ($lam, $id) { $lam[0]($id); return true; })) { audit($lam[1], $k['ma']); flash('ok', "{$lam[2]} {$k['ma']}."); }
         redirect('khach.php' . ($k ? '?ma=' . $k['ma'] : (get_str('ma') ? '?ma=' . rawurlencode(get_str('ma')) : '')));
     }
 }
@@ -65,13 +67,20 @@ if ($slip) {
 } elseif ($view) {
     $k = $view; $p = fn($l) => prices($l)[$k[MUC_COT[$l]]] ?? null;
     echo page_head($k['ten']);
-    $btn = $k['trang_thai'] === 'hoat_dong' ? action_button('tam_khoa', ['id' => $k['id']], 'Tạm khóa', 'btn sm ghost', "Tạm khóa {$k['ma']}? Máy web và database sẽ tắt, người dùng của khách không vào được.")
-        : ($k['trang_thai'] === 'tam_khoa' ? action_button('mo_lai', ['id' => $k['id']], 'Mở lại', 'btn sm') : ($k['trang_thai'] === 'loi' ? action_button('tao_lai', ['id' => $k['id']], 'Tạo lại', 'btn sm') : ''));
+    $xoa_luc = $k['ngung_luc'] ? date('d/m/Y', strtotime($k['ngung_luc'] . ' +' . XOA_SAU_NGAY . ' days')) : null;
+    if ($k['trang_thai'] === 'da_xoa') { $btn = ''; echo '<div class="alert err" role="status">Đã ngừng thuê. Máy và database đã xóa; chỉ còn hồ sơ và hóa đơn.</div>'; }
+    elseif ($xoa_luc) { $btn = action_button('khoi_phuc', ['id' => $k['id']], 'Khôi phục', 'btn sm'); echo '<div class="alert err" role="alert">Khách đã ngừng thuê ngày ' . e(fmt_date($k['ngung_luc'])) . '. Máy và database sẽ bị xóa hẳn sau ngày ' . e($xoa_luc) . '.</div>'; }
+    else {
+        $btn = $k['trang_thai'] === 'hoat_dong' ? action_button('tam_khoa', ['id' => $k['id']], 'Tạm khóa', 'btn sm ghost', "Tạm khóa {$k['ma']}? Máy web và database sẽ tắt, người dùng của khách không vào được.")
+            : ($k['trang_thai'] === 'tam_khoa' ? action_button('mo_lai', ['id' => $k['id']], 'Mở lại', 'btn sm') : ($k['trang_thai'] === 'loi' ? action_button('tao_lai', ['id' => $k['id']], 'Tạo lại', 'btn sm') : ''));
+        if ($k['trang_thai'] !== 'dang_tao') $btn .= ' ' . action_button('ngung', ['id' => $k['id']], 'Ngừng thuê', 'btn sm ghost', "Ngừng thuê {$k['ma']}? Máy tắt ngay, hóa đơn chờ bị hủy. Sau " . XOA_SAU_NGAY . ' ngày máy và database bị xóa hẳn, không lấy lại được.');
+        if ($k['ly_do_khoa'] === 'qua_han') echo '<div class="alert err" role="alert">Đang tạm khóa do quá hạn thanh toán từ ' . e(fmt_date($k['ky_den'])) . '. Xác nhận hóa đơn tháng thì tự mở lại.</div>';
+    }
     echo '<div class="cols">' . panel('Thông tin', '<dl class="info"><dt>Mã</dt><dd>' . e(ma_hien($k['ma'])) . '</dd><dt>Trạng thái</dt><dd>' . ct_tag('khach', $k['trang_thai']) . '</dd><dt>Địa chỉ</dt><dd><a href="' . e($k['url']) . '" target="_blank" rel="noopener">' . e($k['url'])
         . '</a></dd><dt>Khu vực</dt><dd>' . e($k['khu_vuc']) . '</dd><dt>Phiên bản</dt><dd>' . e($k['phien_ban'] ?? '—') . '</dd><dt>Kỳ hiện tại</dt><dd>' . e(fmt_date($k['ky_tu']) . ' – ' . fmt_date($k['ky_den'])) . '</dd><dt>Tín hiệu cuối</dt><dd>' . e(fmt_date($k['nhip_cuoi'], 'H:i d/m/Y')) . '</dd></dl>', $btn)
         . panel('Mức sử dụng', usage_panel(tenant_usage($k))) . '</div>';
     echo panel('Gói đang dùng: ' . package_name($k) . ' · ' . money(tenant_price($k)) . '/tháng', table(['Tài nguyên', 'Mức', 'Giá tháng'], array_map(fn($l) => [e(MUC_TEN[$l]), e(($m = $p($l)) ? spec_text($m) : '—'), e(money($m['gia_thang'] ?? 0))], array_keys(MUC_COT))));
-    if ($k['trang_thai'] === 'hoat_dong') {
+    if ($k['trang_thai'] === 'hoat_dong' && !$k['ngung_luc']) {
         $u = tenant_usage($k); $rows = [];
         foreach (HA_CAP_LOAI as $l) foreach (downgrade_options($k, $l) as $m) {
             $w = downgrade_warning($p($l), $m, $u[$l . '_ram']);

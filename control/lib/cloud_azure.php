@@ -197,6 +197,43 @@ final class AzureCloud implements Cloud
         return implode("\n", array_filter($ops)) ?: null;
     }
 
+    // ---- Xóa khách ngừng thuê ----
+    public function destroy(array $k): ?string { return "xoa:{$k['ma']}"; }
+
+    /** Xóa theo từng lớp phụ thuộc; true khi không còn tài nguyên nào của khách. Chạy lại nhiều lần vẫn an toàn. */
+    private function stepDestroy(string $ma): bool
+    {
+        if (!preg_match('/^[a-z][a-z0-9]{1,19}$/', $ma)) throw new RuntimeException('Mã khách không hợp lệ.');
+        $net = '/providers/Microsoft.Network'; $zone = $this->dns(['ma' => $ma]) . '.private.mysql.database.azure.com';
+        $vmv = '?api-version=' . self::V_COMPUTE; $netv = '?api-version=2024-05-01'; $dnsv = '?api-version=2020-06-01';
+        $layers = [
+            [$this->vm($ma) . $vmv, $this->db(['ma' => $ma]) . '?api-version=' . self::V_MYSQL],
+            [$this->rg() . "$net/networkInterfaces/nic-$ma$netv", $this->rg() . "/providers/Microsoft.Compute/disks/dia-$ma?api-version=2024-03-02", $this->rg() . "$net/privateDnsZones/$zone/virtualNetworkLinks/vnet-$ma$dnsv"],
+            [$this->rg() . "$net/publicIPAddresses/ip-$ma$netv", $this->rg() . "$net/privateDnsZones/$zone$dnsv", $this->rg() . "$net/virtualNetworks/vnet-$ma$netv"],
+            [$this->rg() . "$net/networkSecurityGroups/nsg-$ma$netv"],
+        ];
+        foreach ($layers as $layer) {
+            $left = false;
+            foreach ($layer as $url) {
+                [$code, $d] = ($this->http)('GET', $url, null);
+                if ($code === 404) continue;
+                if ($code < 200 || $code >= 300) throw new CloudRetry("Azure trả lỗi $code: " . self::errorText($d['error'] ?? []));
+                $left = true;
+                if (($d['properties']['provisioningState'] ?? '') === 'Deleting') continue;
+                try {
+                    $this->call('DELETE', $url);
+                } catch (CloudRetry $e) {
+                    throw $e;
+                } catch (RuntimeException $e) {
+                    // Tài nguyên lớp trước chưa nhả hẳn: chờ vòng sau
+                    throw preg_match('/InUse|CannotDelete|NestedResource/i', $e->getMessage()) ? new CloudRetry($e->getMessage()) : $e;
+                }
+            }
+            if ($left) return false;
+        }
+        return true;
+    }
+
     // ---- Cập nhật phiên bản ----
     public function deploy(array $k, string $v): ?string
     {
@@ -221,6 +258,7 @@ final class AzureCloud implements Cloud
     // ---- Hỏi tiến độ ----
     public function poll(string $op): bool
     {
+        if (str_starts_with($op, 'xoa:')) return $this->stepDestroy(substr($op, 4));
         if (str_starts_with($op, 'vm:')) return $this->stepVm(...array_slice(explode(':', $op), 1, 3));
         if (str_starts_with($op, 'rc:')) {
             [$rc, $rest] = explode("\n", $op, 2) + [1 => ''];

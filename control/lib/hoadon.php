@@ -42,6 +42,7 @@ function invoice_upgrade(int $khachId, string $loai, string $ma): array
         // Khóa dòng khách để hai yêu cầu cùng lúc không tạo hai hóa đơn
         $k = q_one('SELECT * FROM khach WHERE id = ? FOR UPDATE', [$khachId]);
         if (!$k || $k['trang_thai'] !== 'hoat_dong') throw new DomainException('Dịch vụ chưa hoạt động nên chưa nâng cấp được.');
+        if ($k['ngung_luc']) throw new DomainException('Dịch vụ đã ngừng thuê.');
         if ($k['ky_den'] < date('Y-m-d')) throw new DomainException('Dịch vụ đã quá hạn. Vui lòng thanh toán hóa đơn tháng trước khi nâng cấp.');
         [$tien, $new] = upgrade_quote($k, $loai, $ma);
         // Còn hóa đơn chờ trả, hoặc đã trả nhưng chưa nâng xong
@@ -71,7 +72,14 @@ function invoice_paid(int $id, int $adminId): bool
         if ($h['loai'] === 'hang_thang' && downgrade_pending((int)$k['id'])) throw new DomainException('Khách đang được hạ cấp. Chờ xong rồi gia hạn: tiền tháng sẽ thay đổi.');
         q("UPDATE hoa_don SET trang_thai = 'da_tt', tra_luc = NOW(), xac_nhan_boi = ? WHERE id = ?", [$adminId, $id]);
         if ($h['loai'] === 'nang_cap') job_push((int)$h['khach_id'], 'nang_cap', ['loai' => $h['muc_loai'], 'ma' => $h['muc_ma']], $id);
-        else q('UPDATE khach SET ky_tu = ?, ky_den = ? WHERE id = ?', [$h['ky_tu'], $h['ky_den'], $h['khach_id']]);
+        else {
+            q('UPDATE khach SET ky_tu = ?, ky_den = ? WHERE id = ?', [$h['ky_tu'], $h['ky_den'], $h['khach_id']]);
+            // Đang bị khóa vì quá hạn thì mở lại
+            if ($k['ly_do_khoa'] === 'qua_han') {
+                q('UPDATE khach SET ly_do_khoa = NULL, mo_lai_luc = NOW() WHERE id = ?', [$k['id']]);
+                job_push((int)$k['id'], 'mo_lai');
+            }
+        }
         audit('Xác nhận đã nhận tiền', $h['so'], money((int)$h['so_tien']), $adminId);
         return true;
     });
@@ -89,7 +97,7 @@ function invoice_cancel(int $id, ?int $adminId): bool
 function invoice_monthly(): int
 {
     $n = 0;
-    foreach (q_all("SELECT k.* FROM khach k WHERE k.trang_thai = 'hoat_dong' AND k.ky_den <= CURDATE() + INTERVAL 7 DAY
+    foreach (q_all("SELECT k.* FROM khach k WHERE k.trang_thai = 'hoat_dong' AND k.ngung_luc IS NULL AND k.ky_den <= CURDATE() + INTERVAL 7 DAY
                     AND NOT EXISTS (SELECT 1 FROM hoa_don h WHERE h.khach_id = k.id AND h.loai = 'hang_thang' AND h.ky_tu = k.ky_den)") as $k) {
         $den = date('Y-m-d', strtotime($k['ky_den'] . ' +' . KY_NGAY . ' days'));
         invoice_insert(['khach_id' => $k['id'], 'loai' => 'hang_thang', 'so_tien' => tenant_price($k), 'ky_tu' => $k['ky_den'], 'ky_den' => $den,

@@ -5,7 +5,7 @@ declare(strict_types=1);
 if (PHP_SAPI !== 'cli') exit;
 require dirname(__DIR__) . '/config.php';
 require APP_ROOT . '/includes/db.php';
-foreach (['cloud', 'gia', 'khach', 'hoadon', 'hacap', 'tacvu', 'phathanh'] as $f) require_once dirname(__DIR__) . "/lib/$f.php";
+foreach (['cloud', 'gia', 'khach', 'hoadon', 'hacap', 'thue', 'tacvu', 'phathanh'] as $f) require_once dirname(__DIR__) . "/lib/$f.php";
 if (!is_dir(DATA_DIR)) mkdir(DATA_DIR, 0750, true);
 // Chỉ một tiến trình được chạy: hai worker sẽ gọi Azure hai lần cho cùng một tác vụ
 $lock = fopen(DATA_DIR . '/worker.lock', 'c');
@@ -27,7 +27,7 @@ function measure(): void
 
 $once = in_array('--mot-vong', $argv, true); $do = 0; $hd = 0;
 for ($i = 0; ; $i++) {
-    if (time() - $hd >= 3600) { invoice_monthly(); $hd = time(); }
+    if (time() - $hd >= 3600) { invoice_monthly(); rent_sweep(); $hd = time(); }
     rollout_step();
     jobs_tick(cloud());
     if (time() - $do >= 300) { measure(); $do = time(); }

@@ -39,6 +39,7 @@ function downgrade_request(int $khachId, string $loai, string $ma, Cloud $c): in
     if (!in_array($loai, HA_CAP_LOAI, true)) throw new DomainException('Loại tài nguyên không hợp lệ.');
     $check = function (?array $k) use ($khachId, $loai, $ma) {
         if (!$k || $k['trang_thai'] !== 'hoat_dong') throw new DomainException('Chỉ hạ cấp được khi khách đang hoạt động.');
+        if ($k['ngung_luc']) throw new DomainException('Dịch vụ đã ngừng thuê.');
         if (!isset(downgrade_options($k, $loai)[$ma])) throw new DomainException('Chỉ hạ được xuống mức thấp hơn mức đang dùng.');
         if ($so = upgrade_pending($khachId, $loai)) throw new DomainException("Hóa đơn nâng cấp $so chưa xong. Hãy hủy hoặc hoàn tất trước khi hạ cấp.");
         if (q_val("SELECT 1 FROM tac_vu WHERE khach_id = ? AND trang_thai IN ('cho','dang_chay') LIMIT 1", [$khachId])) throw new DomainException('Khách đang có tác vụ chưa xong. Hãy chờ xong rồi hạ cấp.');

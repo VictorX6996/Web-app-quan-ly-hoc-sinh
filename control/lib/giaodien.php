@@ -2,10 +2,10 @@
 // Khung giao diện web quản trị và các mảnh dùng lại.
 const CT_MENU = ['index.php' => 'Tổng quan', 'khach.php' => 'Khách hàng', 'dangky.php' => 'Đăng ký mới', 'hoadon.php' => 'Hóa đơn', 'gia.php' => 'Bảng giá', 'phienban.php' => 'Phiên bản'];
 const CT_LABEL = [
-    'khach'  => ['dang_tao' => ['Đang tạo', 'y'], 'hoat_dong' => ['Hoạt động', 'g'], 'tam_khoa' => ['Tạm khóa', 'r'], 'loi' => ['Tạo lỗi', 'r']],
+    'khach'  => ['dang_tao' => ['Đang tạo', 'y'], 'hoat_dong' => ['Hoạt động', 'g'], 'tam_khoa' => ['Tạm khóa', 'r'], 'loi' => ['Tạo lỗi', 'r'], 'da_xoa' => ['Đã xóa', '']],
     'hd'     => ['cho_tt' => ['Chờ thanh toán', 'y'], 'da_tt' => ['Đã thanh toán', 'g'], 'da_huy' => ['Đã hủy', '']],
     'tv'     => ['cho' => ['Đang chờ', 'y'], 'dang_chay' => ['Đang chạy', 'y'], 'xong' => ['Xong', 'g'], 'loi' => ['Lỗi', 'r']],
-    'tv_loai' => ['tao' => 'Tạo máy và database', 'nang_cap' => 'Nâng cấp tài nguyên', 'ha_cap' => 'Hạ cấp tài nguyên', 'tam_khoa' => 'Tạm khóa', 'mo_lai' => 'Mở lại', 'cap_nhat' => 'Cập nhật phiên bản'],
+    'tv_loai' => ['tao' => 'Tạo máy và database', 'nang_cap' => 'Nâng cấp tài nguyên', 'ha_cap' => 'Hạ cấp tài nguyên', 'tam_khoa' => 'Tạm khóa', 'mo_lai' => 'Mở lại', 'cap_nhat' => 'Cập nhật phiên bản', 'xoa' => 'Xóa máy và database'],
     'pb'     => ['dang_phat_hanh' => ['Đang phát hành', 'y'], 'xong' => ['Xong', 'g'], 'loi' => ['Dừng do lỗi', 'r']],
 ];
 

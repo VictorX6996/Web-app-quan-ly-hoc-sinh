@@ -15,6 +15,8 @@ interface Cloud
     public function growStorage(array $khach, int $gb): ?string;
     public function suspend(array $khach): ?string;
     public function resume(array $khach): ?string;
+    /** Xóa hẳn máy, database và mạng của khách: không lấy lại được. */
+    public function destroy(array $khach): ?string;
     public function deploy(array $khach, string $phienBan): ?string;
     /** true: xong; false: đang chạy; ném ngoại lệ: hỏng. */
     public function poll(string $op): bool;

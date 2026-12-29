@@ -32,7 +32,7 @@ if (!$d || isset($d['loi'])) {
     exit;
 }
 $k = $d['khach'];
-if ($k['ky_den'] < date('Y-m-d')) echo '<div class="alert err" role="alert">Dịch vụ đã hết kỳ ngày ' . e(fmt_date($k['ky_den'])) . '. Vui lòng thanh toán hóa đơn tháng bên dưới.</div>';
+if ($k['ky_den'] < date('Y-m-d')) echo '<div class="alert err" role="alert">Dịch vụ đã hết kỳ ngày ' . e(fmt_date($k['ky_den'])) . '. Vui lòng thanh toán hóa đơn tháng bên dưới' . (($k['khoa_tu'] ?? '') > date('Y-m-d') ? ' trước ngày ' . e(fmt_date($k['khoa_tu'])) . ', sau ngày đó website sẽ tạm khóa' : '') . '.</div>';
 
 if ($hc = $d['ha_cap'] ?? null) echo $hc['trang_thai'] === 'loi' ? '<div class="alert err" role="alert">Hạ cấp chưa thành công (' . e($hc['mo_ta']) . '), vẫn giữ mức đang thuê. Vui lòng thử lại hoặc liên hệ nhà cung cấp.</div>'
     : '<div class="alert ok" role="status">Đang hạ cấp: ' . e($hc['mo_ta']) . '. Trang web có thể gián đoạn vài phút.</div>';

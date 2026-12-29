@@ -8,7 +8,7 @@ function control_boot(string $name): string
     putenv("SONGKA_ENV_FILE=$env");
     require_once ROOT . '/control/config.php';
     foreach (['db', 'migrate'] as $f) require_once APP_ROOT . "/includes/$f.php";
-    foreach (['cloud', 'gia', 'khach', 'hoadon', 'hacap', 'tacvu', 'phathanh', 'vietqr', 'qr'] as $f) require_once APP_ROOT . "/control/lib/$f.php";
+    foreach (['cloud', 'gia', 'khach', 'hoadon', 'hacap', 'thue', 'tacvu', 'phathanh', 'vietqr', 'qr'] as $f) require_once APP_ROOT . "/control/lib/$f.php";
     migrate(db(), 'khach');
     return $env;
 }
@@ -29,6 +29,7 @@ final class FakeCloud implements Cloud
     public function growStorage(array $k, int $gb): ?string { return $this->op('growStorage', $k, $gb); }
     public function suspend(array $k): ?string { return $this->op('suspend', $k); }
     public function resume(array $k): ?string { return $this->op('resume', $k); }
+    public function destroy(array $k): ?string { return $this->op('destroy', $k); }
     public function deploy(array $k, string $v): ?string { return $this->op('deploy', $k, $v); }
     public function poll(string $op): bool { if (isset($this->fail["poll:$op"])) throw $this->fail["poll:$op"]; return !in_array($op, $this->busy, true); }
     public function metrics(array $k): array { return ['vm_cpu' => 10.0, 'vm_ram' => 20.0, 'db_cpu' => 5.0, 'db_ram' => 30.0, 'db_luu_tru' => 40.0]; }

@@ -5,7 +5,7 @@ require dirname(__DIR__) . '/config.php';
 error_reporting(E_ALL);
 ini_set('display_errors', APP_DEBUG ? '1' : '0');
 foreach (['db', 'helpers', 'form', 'layout', 'mucdung', 'taikhoan'] as $f) require_once APP_ROOT . "/includes/$f.php";
-foreach (['cloud', 'gia', 'khach', 'dangky', 'hoadon', 'hacap', 'tacvu', 'phathanh', 'vietqr', 'qr', 'giaodien'] as $f) require_once __DIR__ . "/$f.php";
+foreach (['cloud', 'gia', 'khach', 'dangky', 'hoadon', 'hacap', 'thue', 'tacvu', 'phathanh', 'vietqr', 'qr', 'giaodien'] as $f) require_once __DIR__ . "/$f.php";
 
 ini_set('session.use_strict_mode', '1');
 ini_set('session.use_only_cookies', '1');

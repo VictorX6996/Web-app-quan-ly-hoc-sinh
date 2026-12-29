@@ -44,6 +44,7 @@ function job_start(Cloud $c, array $j): ?string
         },
         'tam_khoa' => $c->suspend($k),
         'mo_lai'   => $c->resume($k),
+        'xoa'      => $c->destroy($k),
         'cap_nhat' => $c->deploy($k, $d['phien_ban']),
         default    => throw new RuntimeException('Tác vụ không hỗ trợ.'),
     };
@@ -61,6 +62,8 @@ function job_done(array $j): void
         }
         if ($j['loai'] === 'tam_khoa') q("UPDATE khach SET trang_thai = 'tam_khoa' WHERE id = ?", [$kid]);
         if ($j['loai'] === 'mo_lai') q("UPDATE khach SET trang_thai = 'hoat_dong' WHERE id = ?", [$kid]);
+        // Giữ hồ sơ và hóa đơn; đổi bản băm token để token cũ hết hiệu lực
+        if ($j['loai'] === 'xoa') q("UPDATE khach SET trang_thai = 'da_xoa', token_bam = ? WHERE id = ?", [bin2hex(random_bytes(32)), $kid]);
         // Khách bị tạm khóa trong lúc phát hành bản mới thì mở lại xong sẽ cập nhật
         if ($j['loai'] === 'mo_lai' && ($v = release_current()) && $v !== tenant_get($kid)['phien_ban']) job_push($kid, 'cap_nhat', ['phien_ban' => $v]);
         if ($j['loai'] === 'cap_nhat') q('UPDATE khach SET phien_ban = ? WHERE id = ?', [$d['phien_ban'], $kid]);
