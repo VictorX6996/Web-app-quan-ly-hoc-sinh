@@ -47,6 +47,11 @@ $log = q_all('SELECT thoi_gian, ten_dang_nhap, hanh_dong, doi_tuong FROM nhat_ky
 // Hiển thị: ô số liệu, khung việc cần làm, khung thao tác gần đây
 render_header('Tổng quan', 'admin/index.php');
 echo page_head('Tổng quan');
+if (SAAS_MODE) {
+    require APP_ROOT . '/includes/dichvu.php';
+    $dv = control_call('GET', 'trangthai');
+    if (isset($dv['khach'])) echo service_warning($dv['khach']);
+}
 echo stats([[$tongTk, 'Tài khoản'], [$tongHs, 'Học sinh đang học'], [$lopHoc, 'Lớp đang học'], [$soViec, 'Việc chờ xử lý']]);
 echo '<div class="cols">';
 echo panel('Việc cần làm', $viec

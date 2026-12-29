@@ -132,4 +132,24 @@ return [
         $sa->post('khach.php?ma=kh000002', ['action' => 'ngung', 'id' => $id]); has('Đã ghi nhận ngừng thuê', $sa->body); has('bị xóa hẳn sau ngày', $sa->body); has('Khôi phục', $sa->body); $worker(); eq('tam_khoa', $g()['trang_thai']);
         $sa->get('khach.php?ma=kh000002'); $sa->post('khach.php?ma=kh000002', ['action' => 'khoi_phuc', 'id' => $id]); has('Đã khôi phục', $sa->body); $worker(); eq('hoat_dong', $g()['trang_thai']); eq(null, $g()['ngung_luc']);
     },
+    'trang khách: không còn chú thích; khách tự ngừng thuê phải đánh dấu xác nhận, chỉ ảnh hưởng chính mình' => function () use ($tenv, $worker, $api, $tok) {
+        eq(405, $api('GET', 'ngung', $tok('kh000001'))[0]); eq(401, $api('POST', 'ngung', null, ['xac_nhan' => true])[0]); eq(422, $api('POST', 'ngung', $tok('kh000001'), [])[0]);
+        $g = fn(string $m) => q_one('SELECT * FROM khach WHERE ma = ?', [$m]);
+        $w = new Web(serve($tenv('kh000001'))); $w->login('admin', 'Moi12345'); $w->get('admin/goidichvu.php');
+        foreach (['khởi động lại, gián đoạn', 'Chỉ tăng được', 'Không mất phí', 'Quét mã bằng', '5 phút một lần'] as $c) lacks($c, $w->body);
+        has('Ngừng thuê', $w->body); has('không lấy lại được', $w->body);
+        $w->post('admin/goidichvu.php', ['action' => 'ngung']); has('đánh dấu', $w->body); eq(null, $g('kh000001')['ngung_luc']);
+        $w->post('admin/goidichvu.php', ['action' => 'ngung', 'xac_nhan' => '1', 'khach' => 'kh000002']); has('Dịch vụ đã ngừng thuê', $w->body); lacks('name="xac_nhan"', $w->body);
+        ok($g('kh000001')['ngung_luc']); eq(null, $g('kh000002')['ngung_luc']);
+        eq(1, (int)q_val("SELECT COUNT(*) FROM nhat_ky WHERE hanh_dong = 'Khách tự ngừng thuê' AND doi_tuong = 'kh000001'"));
+        $w->get('admin/index.php'); has('Dịch vụ đã ngừng thuê', $w->body);
+        $worker(); eq('tam_khoa', $g('kh000001')['trang_thai']);
+    },
+    'trang Tổng quan của khách cảnh báo khi quá hạn' => function () use ($tenv, &$pw) {
+        q("UPDATE khach SET ky_den = CURDATE() - INTERVAL 2 DAY WHERE ma = 'kh000002'");
+        $w = new Web(serve($tenv('kh000002'))); $w->login('admin', $pw['kh000002']);
+        $w->post('matkhau.php', ['mat_khau_cu' => $pw['kh000002'], 'mat_khau' => 'Moi12345', 'mat_khau2' => 'Moi12345']);
+        $w->get('admin/index.php'); has('đã hết kỳ ngày', $w->body); has('website sẽ tạm khóa', $w->body);
+        q("UPDATE khach SET ky_den = CURDATE() + INTERVAL 20 DAY WHERE ma = 'kh000002'"); $w->get('admin/index.php'); lacks('đã hết kỳ ngày', $w->body);
+    },
 ];

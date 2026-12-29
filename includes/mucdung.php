@@ -11,9 +11,10 @@ function usage_bar(string $label, ?float $pct): string
         . e(number_format($pct, 1, ',', '.')) . '%' . ($p >= 80 ? ' · sắp đầy' : '') . '</b></div>';
 }
 
-function usage_panel(array $u): string
+function usage_panel(array $u, bool $ghiChu = true): string
 {
     $h = '';
     foreach (USAGE_ITEMS as $k => $t) $h .= usage_bar($t, isset($u[$k]) ? (float)$u[$k] : null);
+    if (!$ghiChu) return $h;
     return $h . '<p class="note">' . ($u['luc'] ?? null ? 'Đo lúc ' . e(date('H:i d/m/Y', strtotime($u['luc']))) : 'Số liệu được cập nhật 5 phút một lần.') . '</p>';
 }

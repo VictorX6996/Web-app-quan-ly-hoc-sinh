@@ -13,7 +13,8 @@ foreach (MUC_COT as $loai => $cot) {
     $muc[$loai] = ['ten' => MUC_TEN[$loai], 'hien_tai' => $cur ? $pub($cur) : null, 'cao_hon' => $len, 'thap_hon' => $xuong];
 }
 api_out(200, [
-    'khach' => ['ma' => $k['ma'], 'ten' => $k['ten'], 'trang_thai' => $k['trang_thai'], 'ky_tu' => $k['ky_tu'], 'ky_den' => $k['ky_den'], 'khoa_tu' => date('Y-m-d', strtotime($k['ky_den'] . ' +' . (AN_HAN_NGAY + 1) . ' days')), 'phien_ban' => $k['phien_ban']],
+    'khach' => ['ma' => $k['ma'], 'ten' => $k['ten'], 'trang_thai' => $k['trang_thai'], 'ky_tu' => $k['ky_tu'], 'ky_den' => $k['ky_den'], 'khoa_tu' => date('Y-m-d', strtotime($k['ky_den'] . ' +' . (AN_HAN_NGAY + 1) . ' days')),
+        'xoa_sau' => $k['ngung_luc'] ? date('Y-m-d', strtotime($k['ngung_luc'] . ' +' . XOA_SAU_NGAY . ' days')) : null, 'phien_ban' => $k['phien_ban']],
     'gia_thang' => tenant_price($k), 'muc' => $muc, 'su_dung' => $dung, 'ha_cap' => downgrade_status($k['id']),
     'hoa_don' => array_map('invoice_public', q_all('SELECT * FROM hoa_don WHERE khach_id = ? ORDER BY id DESC LIMIT 12', [$k['id']])),
     'ngan_hang' => ['stk' => NGAN_HANG_STK, 'ten' => NGAN_HANG_TEN],
