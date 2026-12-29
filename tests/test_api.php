@@ -132,6 +132,10 @@ return [
         $sa->post('khach.php?ma=kh000002', ['action' => 'ngung', 'id' => $id]); has('Đã ghi nhận ngừng thuê', $sa->body); has('bị xóa hẳn sau ngày', $sa->body); has('Khôi phục', $sa->body); $worker(); eq('tam_khoa', $g()['trang_thai']);
         $sa->get('khach.php?ma=kh000002'); $sa->post('khach.php?ma=kh000002', ['action' => 'khoi_phuc', 'id' => $id]); has('Đã khôi phục', $sa->body); $worker(); eq('hoat_dong', $g()['trang_thai']); eq(null, $g()['ngung_luc']);
     },
+    'mức sử dụng phía khách vẫn ghi thời gian đo, bỏ câu chú thích' => function () {
+        require_once __DIR__ . '/../includes/helpers.php'; require_once __DIR__ . '/../includes/mucdung.php';
+        has('Đo lúc 21:24 24/12/2026', usage_panel(['luc' => '2026-12-24 21:24:00'], false)); lacks('5 phút', usage_panel([], false));
+    },
     'trang khách: không còn chú thích; khách tự ngừng thuê phải đánh dấu xác nhận, chỉ ảnh hưởng chính mình' => function () use ($tenv, $worker, $api, $tok) {
         eq(405, $api('GET', 'ngung', $tok('kh000001'))[0]); eq(401, $api('POST', 'ngung', null, ['xac_nhan' => true])[0]); eq(422, $api('POST', 'ngung', $tok('kh000001'), [])[0]);
         $g = fn(string $m) => q_one('SELECT * FROM khach WHERE ma = ?', [$m]);
