@@ -29,3 +29,13 @@ document.querySelectorAll('input[type=password]').forEach(function (inp) {
   // Khi gửi form thì ẩn lại mật khẩu
   if (inp.form) inp.form.addEventListener('submit', function () { inp.type = 'password'; });
 });
+
+// Trang giới thiệu: cộng lại giá tháng khi khách đổi cấu hình tự chọn
+document.querySelectorAll('[data-tong]').forEach(function (o) {
+  var form = o.closest('form');
+  form.addEventListener('change', function () {
+    var tong = 0;
+    form.querySelectorAll('input[data-gia]:checked').forEach(function (i) { tong += Number(i.dataset.gia); });
+    o.textContent = tong.toLocaleString('vi-VN');
+  });
+});

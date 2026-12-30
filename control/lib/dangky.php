@@ -18,10 +18,15 @@ function registration_create(array $d, string $ip): int
     if (!preg_match('/^\+?[0-9][0-9 .]{7,17}$/', $dt)) throw new DomainException('Số điện thoại chưa đúng.');
     if ($email !== '' && (mb_strlen($email) > 120 || !filter_var($email, FILTER_VALIDATE_EMAIL))) throw new DomainException('Email không hợp lệ.');
     if (!in_array($d['khu_vuc'] ?? '', regions(), true)) throw new DomainException('Khu vực không nằm trong danh sách được phép.');
-    if (!isset(packages()[(string)($d['goi'] ?? '')])) throw new DomainException('Gói không hợp lệ.');
+    $goi = (string)($d['goi'] ?? ''); $muc = [null, null, null];
+    if ($goi === 'tuy_chinh') {
+        if (!custom_package($d)) throw new DomainException('Cấu hình không hợp lệ.');
+        $muc = [$d['vm'], $d['db'], $d['luu_tru']];
+    } elseif (!isset(packages()[$goi])) throw new DomainException('Gói không hợp lệ.');
     if ((int)q_val('SELECT COUNT(*) FROM dang_ky WHERE ip = ? AND tao_luc > NOW() - INTERVAL 1 HOUR', [$ip]) >= DK_MOI_GIO
         || (int)q_val("SELECT COUNT(*) FROM dang_ky WHERE trang_thai = 'moi'") >= DK_CHO_TOI_DA) throw new DomainException('Đang có quá nhiều đăng ký. Vui lòng thử lại sau.');
-    q('INSERT INTO dang_ky (ten, dien_thoai, email, khu_vuc, goi, ip) VALUES (?,?,?,?,?,?)', [$ten, $dt, $email ?: null, $d['khu_vuc'], $d['goi'], mb_substr($ip, 0, 45)]);
+    q('INSERT INTO dang_ky (ten, dien_thoai, email, khu_vuc, goi, vm_ma, db_ma, luu_tru_ma, ip) VALUES (?,?,?,?,?,?,?,?,?)',
+        [$ten, $dt, $email ?: null, $d['khu_vuc'], $goi, ...$muc, mb_substr($ip, 0, 45)]);
     return (int)db()->lastInsertId();
 }
 

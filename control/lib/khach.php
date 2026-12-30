@@ -32,7 +32,7 @@ function tenant_create(array $d): array
     if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) throw new DomainException('Email không hợp lệ.');
     if (!in_array($d['khu_vuc'] ?? '', regions(), true)) throw new DomainException('Khu vực không nằm trong danh sách được phép.');
     if (q_val('SELECT 1 FROM khach WHERE ma = ?', [$ma])) throw new DomainException("Mã khách $ma đã có.");
-    if (($goi = (string)($d['goi'] ?? '')) !== '') {
+    if (!in_array($goi = (string)($d['goi'] ?? ''), ['', 'tuy_chinh'], true)) { // tùy chỉnh: lấy ba mức gửi kèm
         $g = packages()[$goi] ?? throw new DomainException('Gói không hợp lệ.');
         foreach (MUC_COT as $loai => $_) $d[$loai] = $g[$loai];
     }

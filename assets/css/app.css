@@ -1177,6 +1177,8 @@ a.bt-link:hover{
 .gt-vai,.gt-goi{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px}
 .gt-the{display:flex;flex-direction:column;margin:0;background:var(--card);border:2px solid var(--line);border-radius:14px;overflow:hidden;text-align:center}
 .gt-the.chon{border-color:var(--teal)}
+.gt-rieng ul{text-align:left}
+.gt-the.gt-rieng li::before{display:none}
 .gt-ten{background:var(--teal);color:#fff;padding:16px}
 .gt-ten b{display:block;font-size:1.5rem;text-transform:uppercase}
 .gt-gia{margin:16px 0 4px;color:var(--teal)}

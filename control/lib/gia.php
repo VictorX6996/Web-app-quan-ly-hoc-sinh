@@ -24,6 +24,18 @@ function packages(): array
     return $out;
 }
 
+/** Cấu hình tự chọn: ba mức đang bán lấy theo mã trong $d, kèm giá tháng. null nếu thiếu hoặc có mức không bán. */
+function custom_package(array $d): ?array
+{
+    $muc = [];
+    foreach (MUC_COT as $loai => $_) {
+        $m = prices($loai)[(string)($d[$loai] ?? '')] ?? null;
+        if (!$m || !$m['dang_ban']) return null;
+        $muc[$loai] = $m;
+    }
+    return ['muc' => $muc, 'gia_thang' => array_sum(array_column($muc, 'gia_thang'))];
+}
+
 /** Tên gói trùng với ba mức khách đang dùng, hoặc "Tùy chỉnh". */
 function package_name(array $k): string
 {

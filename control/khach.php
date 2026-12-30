@@ -56,7 +56,7 @@ if (is_post()) {
 
 $view = !$slip && get_str('ma') !== '' ? q_one('SELECT * FROM khach WHERE ma = ?', [get_str('ma')]) : null;
 ct_header($view['ten'] ?? 'Khách hàng', 'khach.php');
-if ($dk && !$old) $old = ['ten' => $dk['ten'], 'email' => $dk['email'], 'khu_vuc' => $dk['khu_vuc'], 'goi' => $dk['goi']];
+if ($dk && !$old) $old = ['ten' => $dk['ten'], 'email' => $dk['email'], 'khu_vuc' => $dk['khu_vuc'], 'goi' => $dk['goi'], 'vm' => $dk['vm_ma'], 'db' => $dk['db_ma'], 'luu_tru' => $dk['luu_tru_ma']];
 
 if ($slip) {
     [$k, $pw] = $slip;
@@ -98,7 +98,12 @@ if ($slip) {
     echo page_head('Khách hàng');
     $opt = array_map(fn($g) => $g['ten'] . ' · ' . spec_text($g['muc']['vm']) . ' · database ' . spec_text($g['muc']['db']) . ', ' . spec_text($g['muc']['luu_tru']) . ' · ' . money($g['gia_thang']) . '/tháng', packages());
     $ma = preg_match('/^kh\d{6}$/i', $old['ma'] ?? '') && !q_val('SELECT 1 FROM khach WHERE ma = ?', [strtolower($old['ma'])]) ? strtolower($old['ma']) : tenant_new_code();
-    echo panel($dk ? 'Tạo khách từ đăng ký của ' . $dk['ten'] : 'Tạo khách mới', '<form method="post" class="form" style="border:0;padding:0;margin:0" onsubmit="this.querySelector(\'button\').disabled=true">' . csrf_field() . '<input type="hidden" name="action" value="tao">'
+    $an = '';
+    if (($old['goi'] ?? '') === 'tuy_chinh' && ($r = custom_package($old))) {
+        $opt['tuy_chinh'] = 'Tùy chỉnh · ' . spec_text($r['muc']['vm']) . ' · database ' . spec_text($r['muc']['db']) . ', ' . spec_text($r['muc']['luu_tru']) . ' · ' . money($r['gia_thang']) . '/tháng';
+        foreach (MUC_COT as $loai => $_) $an .= '<input type="hidden" name="' . $loai . '" value="' . e($old[$loai]) . '">';
+    }
+    echo panel($dk ? 'Tạo khách từ đăng ký của ' . $dk['ten'] : 'Tạo khách mới', '<form method="post" class="form" style="border:0;padding:0;margin:0" onsubmit="this.querySelector(\'button\').disabled=true">' . csrf_field() . '<input type="hidden" name="action" value="tao">' . $an
         . input_field('ma', 'Mã khách', ma_hien($ma), ['required' => true, 'hint' => 'Tạo ngẫu nhiên, nằm trong địa chỉ web, không đổi được', 'attrs' => ' readonly'])
         . input_field('ten', 'Tên trung tâm', $old['ten'] ?? '', ['required' => true, 'attrs' => ' maxlength="100"'])
         . input_field('email', 'Email liên hệ', $old['email'] ?? '', ['type' => 'email'])

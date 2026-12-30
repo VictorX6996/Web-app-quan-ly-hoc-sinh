@@ -4,11 +4,13 @@ require __DIR__ . '/lib/boot.php';
 $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
 $goi = packages(); $error = null; $old = [];
 $chon = get_str('goi'); $kv = get_str('khu_vuc');
+$tc = []; foreach (MUC_COT as $loai => $_) $tc[$loai] = get_str($loai) ?: GOI['co_ban'][$loai];
 
 if (is_post()) {
     csrf_check();
-    foreach (['ten', 'dien_thoai', 'email', 'khu_vuc', 'goi'] as $c) $old[$c] = post_str($c, 200);
+    foreach (['ten', 'dien_thoai', 'email', 'khu_vuc', 'goi', 'vm', 'db', 'luu_tru'] as $c) $old[$c] = post_str($c, 200);
     $chon = $old['goi'];
+    if ($chon === 'tuy_chinh') foreach (MUC_COT as $loai => $_) $tc[$loai] = $old[$loai];
     try {
         // Ô bẫy "website" bị ẩn: người thật để trống, máy gửi rác thường điền
         if (post_str('website') === '') registration_create($old, (string)($_SERVER['REMOTE_ADDR'] ?? ''));
@@ -16,6 +18,9 @@ if (is_post()) {
     } catch (DomainException $e) { $error = $e->getMessage(); }
 }
 $kv = in_array($old['khu_vuc'] ?? $kv, regions(), true) ? ($old['khu_vuc'] ?? $kv) : regions()[0];
+$rieng = custom_package($tc);
+$dk = $chon === 'tuy_chinh' ? $rieng : ($goi[$chon] ?? null); // cấu hình đang đăng ký
+$qs = 'goi=' . $chon . ($chon === 'tuy_chinh' ? '&' . http_build_query($tc) : '');
 ?>
 <!DOCTYPE html>
 <html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -58,9 +63,26 @@ $kv = in_array($old['khu_vuc'] ?? $kv, regions(), true) ? ($old['khu_vuc'] ?? $k
 <?php endforeach; ?>
 </div>
 
-<?php if (isset($goi[$chon])): ?>
-<h2 id="dang-ky">Đăng ký gói <?= e($goi[$chon]['ten']) ?></h2>
-<form method="post" class="form" action="<?= e(url('gioithieu.php?goi=' . $chon)) ?>#dang-ky"><?= csrf_field() ?><input type="hidden" name="goi" value="<?= e($chon) ?>">
+<h2 id="tuy-chinh">Tùy chỉnh cấu hình</h2>
+<form class="gt-the gt-rieng<?= $chon === 'tuy_chinh' ? ' chon' : '' ?>" method="get" action="<?= e(url('gioithieu.php')) ?>#dang-ky">
+  <input type="hidden" name="goi" value="tuy_chinh">
+  <ul>
+  <?php foreach (MUC_TEN as $loai => $ten): $ban = array_filter(prices($loai), fn($m) => $m['dang_ban']); ?>
+    <li><?= e($ten) ?>:
+      <?php foreach ($ban as $ma => $m): ?><label><input type="radio" name="<?= e($loai) ?>" value="<?= e($ma) ?>" data-gia="<?= $m['gia_thang'] ?>" required<?= $ma === $tc[$loai] ? ' checked' : '' ?>> <?= e(spec_text($m)) ?></label><?php endforeach; ?></li>
+  <?php endforeach; ?>
+    <li>Khu vực:
+      <?php foreach (regions() as $r): ?><label><input type="radio" name="khu_vuc" value="<?= e($r) ?>"<?= $r === $kv ? ' checked' : '' ?>> <?= e(region_text($r)) ?></label><?php endforeach; ?></li>
+  </ul>
+  <p class="gt-gia"><b data-tong><?= $rieng ? e(number_format($rieng['gia_thang'], 0, ',', '.')) : '—' ?></b><span>VNĐ / 1 tháng</span></p>
+  <button class="btn" type="submit">Đăng ký</button>
+</form>
+
+<?php if ($dk): ?>
+<h2 id="dang-ky">Đăng ký <?= $chon === 'tuy_chinh' ? 'cấu hình tùy chỉnh' : 'gói ' . e($dk['ten']) ?></h2>
+<?php if ($chon === 'tuy_chinh'): ?><p style="text-align:center"><?= e(implode(' · ', ['Máy chủ ' . spec_text($dk['muc']['vm']), 'database ' . spec_text($dk['muc']['db']), spec_text($dk['muc']['luu_tru'])])) ?> · <b><?= e(money($dk['gia_thang'])) ?>/tháng</b></p><?php endif; ?>
+<form method="post" class="form" action="<?= e(url('gioithieu.php?' . $qs)) ?>#dang-ky"><?= csrf_field() ?><input type="hidden" name="goi" value="<?= e($chon) ?>">
+  <?php if ($chon === 'tuy_chinh') foreach ($tc as $loai => $ma): ?><input type="hidden" name="<?= e($loai) ?>" value="<?= e($ma) ?>"><?php endforeach; ?>
   <?= input_field('ten', 'Tên trung tâm', $old['ten'] ?? '', ['required' => true, 'attrs' => ' maxlength="100"']) ?>
   <?= input_field('dien_thoai', 'Số điện thoại', $old['dien_thoai'] ?? '', ['type' => 'tel', 'required' => true, 'attrs' => ' maxlength="18"']) ?>
   <?= input_field('email', 'Email', $old['email'] ?? '', ['type' => 'email']) ?>
@@ -69,4 +91,4 @@ $kv = in_array($old['khu_vuc'] ?? $kv, regions(), true) ? ($old['khu_vuc'] ?? $k
   <div class="full"><button class="btn" type="submit">Gửi đăng ký</button></div>
 </form>
 <?php endif; ?>
-</main></body></html>
+</main><script src="<?= e(asset('assets/js/app.js')) ?>" defer></script></body></html>

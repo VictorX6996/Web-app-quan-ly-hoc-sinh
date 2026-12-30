@@ -119,6 +119,23 @@ return [
         eq('da_tao', q_val('SELECT trang_thai FROM dang_ky WHERE id = ?', [$id]));
         for ($i = 0; $i < 6; $i++) $w->post('gioithieu.php?goi=tieu_chuan', $d); has('quá nhiều đăng ký', $w->body); eq(5, (int)q_val('SELECT COUNT(*) FROM dang_ky'));
     },
+    'tự chọn cấu hình ở trang giới thiệu: tính đúng giá, từ chối mức ngừng bán, duyệt thành khách đúng ba mức' => function () use ($sa, $ctl, $pre) {
+        q('DELETE FROM dang_ky');
+        $w = new Web($ctl); $w->get('gioithieu.php'); has('Tùy chỉnh cấu hình', $w->body); lacks('Standard_B2as_v2', $w->body); // mức đã ngừng bán
+        $chon = 'goi=tuy_chinh&vm=Standard_B4as_v2&db=Standard_B1ms&luu_tru=gb128&khu_vuc=eastasia';
+        $gia = money(prices('vm')['Standard_B4as_v2']['gia_thang'] + prices('db')['Standard_B1ms']['gia_thang'] + prices('luu_tru')['gb128']['gia_thang']);
+        $w->get('gioithieu.php?' . $chon); has('Đăng ký cấu hình tùy chỉnh', $w->body); has($gia, $w->body); has('name="vm" value="Standard_B4as_v2"', $w->body);
+        $d = ['goi' => 'tuy_chinh', 'vm' => 'Standard_B4as_v2', 'db' => 'Standard_B1ms', 'luu_tru' => 'gb128', 'khu_vuc' => 'eastasia', 'ten' => 'Trung tâm Riêng', 'dien_thoai' => '0900000000', 'email' => ''];
+        $w->post('gioithieu.php?' . $chon, ['vm' => 'Standard_B2as_v2'] + $d); eq(0, (int)q_val('SELECT COUNT(*) FROM dang_ky'), 'mức ngừng bán');
+        $w->get('gioithieu.php?' . $chon); $w->post('gioithieu.php?' . $chon, $d); has('Đã nhận đăng ký', $w->body);
+        $id = (int)q_val('SELECT id FROM dang_ky');
+        $sa->get('dangky.php'); has('Tùy chỉnh', $sa->body); has('128 GB', $sa->body);
+        $sa->get('khach.php?dk=' . $id); has('value="tuy_chinh" selected', $sa->body); ok(preg_match('/name="ma"[^>]*value="(KH\d{6})"/', $sa->body, $m), 'mã');
+        $sa->post('khach.php?dk=' . $id, ['action' => 'tao', 'ma' => $m[1], 'ten' => 'Trung tâm Riêng', 'khu_vuc' => 'eastasia', 'email' => '', 'goi' => 'tuy_chinh', 'vm' => $d['vm'], 'db' => $d['db'], 'luu_tru' => $d['luu_tru']]);
+        $k = q_one('SELECT * FROM khach WHERE ma = ?', [strtolower($m[1])]); ok($k, 'đã tạo khách');
+        $db = $pre . $k['ma']; register_shutdown_function(fn() => root_pdo()->exec("DROP DATABASE IF EXISTS `$db`; DROP USER IF EXISTS 'sk_$db'@'%', 'sk_$db'@'localhost'"));
+        eq([$d['vm'], $d['db'], $d['luu_tru']], [$k['vm_ma'], $k['db_ma'], $k['luu_tru_ma']]);
+    },
     'mọi trang quản trị mở được; sửa giá; tạm khóa; POST thiếu CSRF bị chặn' => function () use ($sa, $worker, $ctl) {
         foreach (['index.php', 'khach.php', 'khach.php?ma=kh000001', 'hoadon.php', 'hoadon.php?tt=da_tt', 'gia.php', 'phienban.php', 'dangky.php', 'gioithieu.php'] as $p) { $sa->get($p); eq(200, $sa->code, $p); foreach (['Warning:', 'Fatal', 'Deprecated:', 'SQLSTATE'] as $x) lacks($x, $sa->body); }
         $id = q_val("SELECT id FROM muc_gia WHERE ma = 'gb128'"); $sa->get('gia.php'); $sa->post('gia.php', ["gia[$id]" => '700000', "ban[$id]" => '1']); eq(700000, prices('luu_tru')['gb128']['gia_thang']);
