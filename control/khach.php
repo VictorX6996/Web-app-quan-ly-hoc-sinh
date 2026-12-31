@@ -92,7 +92,13 @@ if ($slip) {
     }
     echo panel('Hóa đơn', table(['Số', 'Nội dung', 'Số tiền', 'Trạng thái'], array_map(fn($h) => ['<a href="' . e(url('hoadon.php?id=' . $h['id'])) . '">' . e($h['so']) . '</a>', e($h['mo_ta']), e(money((int)$h['so_tien'])), ct_tag('hd', $h['trang_thai'])],
         q_all('SELECT * FROM hoa_don WHERE khach_id = ? ORDER BY id DESC LIMIT 20', [$k['id']])), 'Chưa có hóa đơn.'));
-    echo panel('Tác vụ', jobs_table(q_all('SELECT t.*, k.ma FROM tac_vu t JOIN khach k ON k.id = t.khach_id WHERE t.khach_id = ? ORDER BY t.id DESC LIMIT 20', [$k['id']])));
+    // Hiện 20 tác vụ mới nhất, mỗi lần bấm xem thêm 20 tác vụ cũ hơn. Lấy dư một dòng để biết còn nữa không
+    $so = max(20, min(1000, (int)get_str('tv')));
+    $tv = q_all('SELECT t.*, k.ma FROM tac_vu t JOIN khach k ON k.id = t.khach_id WHERE t.khach_id = ? ORDER BY t.id DESC LIMIT ' . ($so + 1), [$k['id']]);
+    $trang = fn(int $n) => e(url('khach.php?ma=' . $k['ma'] . ($n > 20 ? '&tv=' . $n : '') . '#tac-vu'));
+    $them = (count($tv) > $so ? '<a class="btn sm ghost" href="' . $trang($so + 20) . '">Xem tác vụ cũ hơn</a> ' : '')
+        . ($so > 20 ? '<a class="btn sm ghost" href="' . $trang(20) . '">Thu gọn</a>' : '');
+    echo '<div id="tac-vu">' . panel('Tác vụ', jobs_table(array_slice($tv, 0, $so)) . ($them ? '<p>' . $them . '</p>' : '')) . '</div>';
 } else {
     if (get_str('ma') !== '') echo '<div class="alert err">Không tìm thấy khách.</div>';
     echo page_head('Khách hàng');

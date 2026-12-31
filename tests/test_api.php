@@ -78,6 +78,12 @@ return [
         $sa->post('khach.php?ma=kh000001', ['action' => 'ha_cap', 'id' => $id, 'loai' => 'vm', 'ma' => 'Standard_B2als_v2']); has('thấp hơn', $sa->body);
         $sa->post('khach.php?ma=kh000001', ['action' => 'ha_cap', 'id' => $id, 'loai' => 'vm', 'ma' => 'Standard_B2ats_v2']); has('Hạ cấp tài nguyên', $sa->body); $worker();
         eq('Standard_B2ats_v2', q_val("SELECT vm_ma FROM khach WHERE ma = 'kh000001'")); eq(1, (int)q_val("SELECT COUNT(*) FROM nhat_ky WHERE hanh_dong = 'Hạ cấp tài nguyên' AND doi_tuong = 'kh000001'"));
+        // Tác vụ cũ hơn 20 dòng đầu vẫn xem được
+        for ($i = 1; $i <= 45; $i++) q("INSERT INTO tac_vu (khach_id, loai, du_lieu, trang_thai, loi) VALUES (?, 'tam_khoa', '[]', 'xong', ?)", [$id, "nhat-ky-$i."]);
+        $sa->get('khach.php?ma=kh000001'); has('Xem tác vụ cũ hơn', $sa->body); has('nhat-ky-45.', $sa->body); lacks('nhat-ky-25.', $sa->body);
+        $sa->get('khach.php?ma=kh000001&tv=40'); has('nhat-ky-25.', $sa->body); lacks('nhat-ky-5.', $sa->body); has('Xem tác vụ cũ hơn', $sa->body);
+        $sa->get('khach.php?ma=kh000001&tv=60'); has('nhat-ky-1.', $sa->body); lacks('Xem tác vụ cũ hơn', $sa->body);
+        q("DELETE FROM tac_vu WHERE loi LIKE 'nhat-ky-%'");
         q("UPDATE khach SET vm_ma = 'Standard_B1s' WHERE ma = 'kh000002'"); $sa->get('khach.php?ma=kh000002'); has('mức thấp nhất', $sa->body); q("UPDATE khach SET vm_ma = 'Standard_B2ats_v2' WHERE ma = 'kh000002'");
     },
     'khách tự hạ cấp ở Gói dịch vụ: chỉ đổi chính mình' => function () use ($tenv, $worker, $api, $tok, $sa) {
